@@ -1,2 +1,9 @@
 data/
 data/
+
+.venv/
+.env
+*.env
+*venv
+venv/
+*.venv

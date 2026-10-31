@@ -1,0 +1,11 @@
+# Web Framework e Servidor
+fastapi
+uvicorn[standard]
+pydantic
+
+# Motor Matemático e ML
+numpy
+xgboost
+
+# Deserialização do Modelo
+joblib
