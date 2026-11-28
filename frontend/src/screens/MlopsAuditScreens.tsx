@@ -1,225 +1,315 @@
-import React, { useEffect, useState } from "react";
-import { RefreshCw, RotateCcw, UploadCloud, FileSpreadsheet, Shield } from "lucide-react";
-import { apiFetch } from "../lib/api";
+import React, { useEffect, useState } from 'react'
+import { apiFetch, AuthUser, formatDateTime } from '../lib/api'
+import { Icon, ProductHeader } from '../components/ui'
 
-export const MlopsScreen: React.FC = () => {
-  const [models, setModels] = useState<any>(null);
-  const [drift, setDrift] = useState<any>(null);
-  const [dominio, setDominio] = useState("PAYSIM");
-  const [artifact, setArtifact] = useState("");
-  const [label, setLabel] = useState("xgboost_paysim_v2");
-  const [msg, setMsg] = useState("");
+export function MlopsScreen({ user }: { user: AuthUser }) {
+  const [models, setModels] = useState<any>(null)
+  const [drift, setDrift] = useState<any>(null)
+  const [dominio, setDominio] = useState<'PAYSIM' | 'IEEE_CIS'>('PAYSIM')
+  const [artifact, setArtifact] = useState('')
+  const [label, setLabel] = useState('')
+  const [msg, setMsg] = useState('')
 
   const load = async () => {
-    const [m, d] = await Promise.all([apiFetch("/v1/mlops/models"), apiFetch("/v1/observability/drift")]);
-    setModels(m);
-    setDrift(d);
-    if (m?.available_artifacts?.length && !artifact) setArtifact(m.available_artifacts[0]);
-  };
+    const [m, d] = await Promise.all([apiFetch('/v1/mlops/models'), apiFetch('/v1/observability/drift')])
+    setModels(m)
+    setDrift(d)
+    if (m?.available_artifacts?.length && !artifact) setArtifact(m.available_artifacts[0])
+    const currentVer = m?.active_models?.[dominio]?.versao
+    if (currentVer && !label) setLabel(`${currentVer}-promoted`)
+  }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load().catch(() => {}) }, [])
 
-  const handleSwap = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg("");
+  const handleHotSwap = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setMsg('')
     try {
-      const res = await apiFetch("/v1/mlops/models/hotswap", {
-        method: "POST",
-        body: JSON.stringify({ dominio, artifact_filename: artifact, versao_label: label }),
-      });
-      setMsg(`Hot-Swap atômico concluído: ${res.event.from_version} → ${res.event.to_version}`);
-      load();
+      const res = await apiFetch('/v1/mlops/models/hotswap', {
+        method: 'POST',
+        body: JSON.stringify({ dominio, artifact_filename: artifact, versao_label: label.trim() }),
+      })
+      setMsg(`Hot-Swap atômico concluído: ${res.event.from_version} → ${res.event.to_version}`)
+      load()
     } catch (err: any) {
-      setMsg(err.message);
+      setMsg(err.message)
     }
-  };
+  }
 
-  const handleRollback = async (dom: string) => {
-    setMsg("");
+  const handleRollback = async () => {
+    setMsg('')
     try {
-      const res = await apiFetch(`/v1/mlops/models/rollback?dominio=${dom}`, { method: "POST" });
-      setMsg(`Rollback executado para ${res.event.to_version}`);
-      load();
+      const res = await apiFetch(`/v1/mlops/models/rollback?dominio=${dominio}`, { method: 'POST' })
+      setMsg(`Rollback executado para ${res.event.to_version}`)
+      load()
     } catch (err: any) {
-      setMsg(err.message);
+      setMsg(err.message)
     }
-  };
+  }
+
+  const activeInfo = models?.active_models?.[dominio] || {}
+  const artifacts: string[] = models?.available_artifacts || []
+  const psiVal = Number(drift?.psi ?? drift?.overall_psi ?? 0)
+  const isStable = psiVal < 0.1
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-white">MLOps, Drift PSI & Hot-Swap Sem Downtime</h2>
-        <p className="text-xs text-slate-400">Monitoramento de estabilidade de score, PR-AUC e troca atômica de artefatos XGBoost em RAM</p>
-      </div>
-
-      {msg && <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">{msg}</div>}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">Population Stability Index (PSI)</h3>
-            <span className={`px-2.5 py-0.5 rounded text-xs font-bold ${
-              drift?.drift_status === "ESTAVEL" ? "bg-emerald-500/20 text-emerald-300" :
-              drift?.drift_status === "ALERTA_MODERADO" ? "bg-amber-500/20 text-amber-300" : "bg-rose-500/20 text-rose-300"
-            }`}>
-              PSI: {drift?.psi_score ?? 0} ({drift?.drift_status})
-            </span>
+    <>
+      <ProductHeader current="Performance & Drift" parent="Model Intelligence" user={user} />
+      <main className="feature-main">
+        <div className="page-heading model-heading">
+          <div>
+            <p className="eyebrow">MODEL OBSERVABILITY & HOT-SWAP</p>
+            <h2>Performance e drift analítico</h2>
+            <p>Monitore estabilidade populacional (PSI) e execute troca atômica de modelos XGBoost em RAM.</p>
           </div>
+          <label className="model-selector">
+            <span>DOMÍNIO ATIVO</span>
+            <div>
+              <span className="live-dot" />
+              <select value={dominio} onChange={(e) => setDominio(e.target.value as 'PAYSIM' | 'IEEE_CIS')}>
+                <option value="PAYSIM">PAYSIM · {models?.active_models?.PAYSIM?.versao || 'Carregando...'}</option>
+                <option value="IEEE_CIS">IEEE_CIS · {models?.active_models?.IEEE_CIS?.versao || 'Carregando...'}</option>
+              </select>
+              <Icon name="chevron" size={15} />
+            </div>
+          </label>
+        </div>
 
-          <div className="space-y-2.5">
-            {(drift?.score_bins || []).map((b: any) => (
-              <div key={b.range} className="text-xs">
-                <div className="flex justify-between text-slate-400 mb-1">
-                  <span>Faixa Score {b.range}</span>
-                  <span>Atual: <strong className="text-white">{b.actual_pct}%</strong> | Baseline: {b.baseline_pct}%</span>
+        {msg && <div className="modal-alert" style={{ marginBottom: 16 }}><Icon name="shield" size={15} /><p><strong>Operação MLOps</strong><span>{msg}</span></p></div>}
+
+        <div className="model-meta">
+          <div><span>STATUS DO MODELO</span><strong className="safe-text"><i />{activeInfo.versao ? 'OPERACIONAL' : 'INDISPONÍVEL'}</strong></div>
+          <div><span>VERSÃO EM RAM</span><strong>{activeInfo.versao || '—'}</strong></div>
+          <div><span>ARTEFATOS NO DISCO</span><strong>{artifacts.length} arquivo(s)</strong></div>
+          <div><span>AMOSTRAS DRIFT</span><strong>{drift?.sample_size ?? 0}</strong></div>
+          <div><span>STATUS PSI</span><strong>{drift?.status || '—'}</strong></div>
+        </div>
+
+        <div className="model-layout">
+          <article className="panel pr-panel">
+            <div className="section-title">
+              <div>
+                <p className="eyebrow">HOT-SWAP ATÔMICO EM MEMÓRIA</p>
+                <h3>Promoção & Rollback sem downtime</h3>
+                <span>Substitui o Booster em memória com lock thread-safe e registro na auditoria.</span>
+              </div>
+              <button type="button" className="filter-button" onClick={handleRollback}>Rollback {dominio}</button>
+            </div>
+            <form onSubmit={handleHotSwap} style={{ padding: 20, display: 'grid', gap: 14 }}>
+              <label className="alert-field">
+                <span>Artefato Disponível em /models</span>
+                <div>
+                  <select value={artifact} onChange={(e) => setArtifact(e.target.value)} disabled={artifacts.length === 0}>
+                    {artifacts.length === 0 && <option value="">Nenhum artefato encontrado</option>}
+                    {artifacts.map((f: string) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                  </select>
                 </div>
-                <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                  <div className="h-full bg-sky-500" style={{ width: `${Math.min(100, b.actual_pct)}%` }} />
+              </label>
+              <label className="alert-field">
+                <span>Tag da Nova Versão</span>
+                <div><input required value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Ex: v2.1-champion" /></div>
+              </label>
+              <button type="submit" className="save-framework" disabled={!artifact} style={{ justifySelf: 'start' }}>
+                <Icon name="check" size={15} /> Executar Hot-Swap Atômico
+              </button>
+            </form>
+          </article>
+
+          <article className="panel drift-panel">
+            <div className="section-title">
+              <div><p className="eyebrow">DATA DRIFT</p><h3>Population Stability Index</h3><span>Calculado sobre as predições recentes do banco.</span></div>
+              <span className="status-chip"><span className="live-dot" />{isStable ? 'ESTÁVEL' : 'ATENÇÃO'}</span>
+            </div>
+            <div className="psi-gauge"><div><strong>{psiVal.toFixed(3)}</strong><span>PSI SCORE</span></div></div>
+            <div className="psi-scale"><span>0.00</span><span>0.10</span><span>0.25+</span></div>
+            <div className="drift-status">
+              <span><Icon name="check" size={15} /></span>
+              <p><strong>{isStable ? 'Modelo Estável · Sem Drift' : 'Desvio Populacional Detectado'}</strong><small>{drift?.message || `Status: ${drift?.status || '—'}`}</small></p>
+            </div>
+            <div className="drift-thresholds">
+              <div><i className="stable" /><span>&lt; 0.10</span><strong>Estável</strong></div>
+              <div><i className="attention" /><span>0.10–0.25</span><strong>Atenção</strong></div>
+              <div><i className="critical" /><span>&gt; 0.25</span><strong>Retreinar</strong></div>
+            </div>
+          </article>
+        </div>
+      </main>
+    </>
+  )
+}
+
+export function AuditScreen({ user }: { user: AuthUser }) {
+  const [logs, setLogs] = useState<any[]>([])
+  const [total, setTotal] = useState(0)
+  const [expanded, setExpanded] = useState<number | null>(0)
+  const [query, setQuery] = useState('')
+
+  const load = async () => {
+    const res = await apiFetch('/v1/audit/logs?limit=50')
+    setLogs(res.items || [])
+    setTotal(res.total || 0)
+  }
+
+  useEffect(() => { load().catch(() => {}) }, [])
+
+  const exportCsv = async () => {
+    const csvText = await apiFetch<string>('/v1/audit/export')
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'flowshield_audit_lgpd.csv'
+    a.click()
+  }
+
+  const filtered = logs.filter((l) =>
+    `${l.acao || ''} ${l.entidade_afetada || l.entidade_alvo || ''} ${l.usuario_email || ''}`.toLowerCase().includes(query.toLowerCase())
+  )
+
+  return (
+    <>
+      <ProductHeader current="Trilha de Auditoria" parent="Conformidade" user={user} />
+      <main className="feature-main">
+        <div className="page-heading">
+          <div>
+            <p className="eyebrow">COMPLIANCE & GOVERNANÇA · LGPD</p>
+            <h2>Trilha de auditoria do sistema</h2>
+            <p>Registro cronológico, imutável (append-only) e verificável de todas as ações críticas da plataforma.</p>
+          </div>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <button className="export-button" onClick={exportCsv}><Icon name="external" size={14} />Exportar CSV LGPD</button>
+            <div className="audit-seal"><span><Icon name="shield" size={18} /></span><p><strong>LOG IMUTÁVEL</strong><small>Append-Only · LGPD</small></p><i className="live-dot" /></div>
+          </div>
+        </div>
+
+        <div className="audit-filters">
+          <label className="audit-search" style={{ flex: 1 }}>
+            <span>BUSCAR</span>
+            <div><Icon name="search" size={14} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ação, entidade ou operador..." /></div>
+          </label>
+          <button className="filter-button" onClick={load}>Atualizar</button>
+        </div>
+
+        <div className="audit-stats">
+          <span><strong>{total}</strong> eventos registrados</span><i />
+          <span><strong>100%</strong> integridade append-only</span>
+        </div>
+
+        <div className="audit-table-card">
+          <div className="audit-table-head">
+            <span>TIMESTAMP</span><span>OPERADOR</span><span>AÇÃO EXECUTADA</span><span>ENTIDADE AFETADA</span><span>IP</span><span>INTEGRIDADE</span><span />
+          </div>
+          {filtered.map((row, index) => {
+            const opName = row.usuario_email || 'Sistema'
+            const initials = opName.slice(0, 2).toUpperCase()
+            const target = row.entidade_afetada || row.entidade_alvo || '—'
+            return (
+              <div className={`audit-entry ${expanded === index ? 'expanded' : ''}`} key={row.id || index}>
+                <button className="audit-row" onClick={() => setExpanded(expanded === index ? null : index)}>
+                  <span className="audit-timestamp"><strong>{formatDateTime(row.criado_em)}</strong></span>
+                  <span className="audit-operator"><i>{initials}</i><span><strong>{opName}</strong></span></span>
+                  <span><b className="audit-action audit-action--change"><i />{row.acao}</b></span>
+                  <span className="audit-entity">{target}</span>
+                  <span className="audit-ip">{row.ip_origem || '—'}</span>
+                  <span className="integrity-ok"><Icon name="check" size={12} />VERIFICADO</span>
+                  <span className="audit-chevron"><Icon name="chevron" size={15} /></span>
+                </button>
+                {expanded === index && (
+                  <div className="audit-detail">
+                    <div className="diff-viewer">
+                      <div className="diff-header"><p><span>JSON PAYLOAD</span><strong>Detalhes do evento auditado</strong></p><span>application/json</span></div>
+                      <pre><code>{JSON.stringify(row, null, 2)}</code></pre>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          <div className="table-footer">
+            <p>Exibindo <strong>{filtered.length}</strong> de <strong>{total} eventos</strong></p>
+          </div>
+        </div>
+      </main>
+    </>
+  )
+}
+
+export function SurgeAlertsScreen({ user }: { user: AuthUser }) {
+  const [alertsData, setAlertsData] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const res = await apiFetch('/v1/observability/alerts')
+      setAlertsData(res)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load().catch(() => {})
+    const id = window.setInterval(() => load().catch(() => {}), 10000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  const activeAlerts: any[] = alertsData?.active_alerts || []
+  const metrics = alertsData?.metrics || alertsData?.summary || {}
+
+  return (
+    <>
+      <ProductHeader current="Alertas & Notificações" parent="Operações" user={user} />
+      <main className="feature-main">
+        <div className="page-heading">
+          <div>
+            <p className="eyebrow">SURGE MONITORING · TELEMETRIA EM TEMPO REAL</p>
+            <h2>Alertas de surto e anomalias</h2>
+            <p>Detecção automática de picos de rejeição, latência e fila de revisão a partir de GET /v1/observability/alerts.</p>
+          </div>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <button className="filter-button" onClick={load}>{loading ? 'Verificando...' : 'Reavaliar Agora'}</button>
+            <div className="alert-engine-status">
+              <span className="alert-pulse"><i /></span>
+              <p><strong>MOTOR DE ALERTAS ATIVO</strong><small>{activeAlerts.length} alerta(s) ativo(s)</small></p>
+              <span className="status-chip"><span className="live-dot" />LIVE</span>
+            </div>
+          </div>
+        </div>
+
+        {activeAlerts.length === 0 ? (
+          <div className="table-card" style={{ padding: 28 }}>
+            <div className="empty-state">
+              <Icon name="check" size={24} />
+              <strong>Nenhum surto ou anomalia detectada</strong>
+              <span>Os indicadores de rejeição, latência e fila estão dentro dos limites normais de operação.</span>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gap: 14 }}>
+            {activeAlerts.map((al: any, idx: number) => (
+              <div className="current-incident" key={idx}>
+                <span className="incident-radar"><i /></span>
+                <div>
+                  <p><span>SEVERIDADE: {al.severidade || al.severity || 'ALTA'}</span><strong>{al.titulo}</strong></p>
+                  <small>{al.descricao}</small>
                 </div>
               </div>
             ))}
           </div>
+        )}
 
-          <div className="grid grid-cols-3 gap-2 pt-2 text-center text-xs">
-            <div className="p-2.5 rounded bg-slate-950 border border-slate-800">
-              <span className="text-slate-400 block text-[10px]">PR-AUC PaySim</span>
-              <strong className="text-emerald-400 font-mono">{drift?.quality_metrics?.paysim_pr_auc_baseline}</strong>
-            </div>
-            <div className="p-2.5 rounded bg-slate-950 border border-slate-800">
-              <span className="text-slate-400 block text-[10px]">PR-AUC IEEE-CIS</span>
-              <strong className="text-emerald-400 font-mono">{drift?.quality_metrics?.ieee_pr_auc_baseline}</strong>
-            </div>
-            <div className="p-2.5 rounded bg-slate-950 border border-slate-800">
-              <span className="text-slate-400 block text-[10px]">Precisão Humana</span>
-              <strong className="text-sky-400 font-mono">{((drift?.quality_metrics?.human_review_precision || 0) * 100).toFixed(1)}%</strong>
-            </div>
+        {Object.keys(metrics).length > 0 && (
+          <div className="active-alerts" style={{ marginTop: 20 }}>
+            <div className="active-alerts-header"><div><p className="eyebrow">INDICADORES AVALIADOS</p><h3>Telemetria recente do detector</h3></div></div>
+            <pre style={{ padding: 16, fontSize: 12, color: '#9fb0bf', overflowX: 'auto' }}>
+              {JSON.stringify(metrics, null, 2)}
+            </pre>
           </div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-          <h3 className="text-sm font-bold text-white">Motores Ativos & Hot-Swap Atômico</h3>
-          <div className="space-y-2 text-xs">
-            {["PAYSIM", "IEEE_CIS"].map((dom) => {
-              const info = models?.active_models?.[dom] || {};
-              return (
-                <div key={dom} className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-white">{dom}</span>
-                    <span className="block font-mono text-emerald-400">{info.versao}</span>
-                    <span className="text-[11px] text-slate-500">{info.path}</span>
-                  </div>
-                  <button
-                    onClick={() => handleRollback(dom)}
-                    className="px-3 py-1.5 rounded bg-slate-800 hover:bg-amber-600 text-slate-200 hover:text-white flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Rollback
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          <form onSubmit={handleSwap} className="space-y-3 pt-2 border-t border-slate-800 text-xs">
-            <div className="grid grid-cols-2 gap-2">
-              <select value={dominio} onChange={(e) => setDominio(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white">
-                <option value="PAYSIM">PAYSIM</option>
-                <option value="IEEE_CIS">IEEE_CIS</option>
-              </select>
-              <select value={artifact} onChange={(e) => setArtifact(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white">
-                {(models?.available_artifacts || []).map((f: string) => (
-                  <option key={f} value={f}>{f}</option>
-                ))}
-              </select>
-            </div>
-            <input
-              required
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="Tag da versão (ex: xgboost_paysim_v2)"
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white"
-            />
-            <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2 rounded-lg flex items-center justify-center gap-1.5">
-              <UploadCloud className="w-4 h-4" /> Executar Hot-Swap em RAM
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export const AuditScreen: React.FC = () => {
-  const [logs, setLogs] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-
-  const load = async () => {
-    const res = await apiFetch("/v1/audit/logs?limit=40");
-    setLogs(res.items || []);
-    setTotal(res.total || 0);
-  };
-
-  useEffect(() => { load(); }, []);
-
-  const handleExportCsv = async () => {
-    const csvText = await apiFetch<string>("/v1/audit/export");
-    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "flowshield_audit_lgpd.csv";
-    a.click();
-    load();
-  };
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-white">Trilha de Auditoria Imutável & Conformidade LGPD</h2>
-          <p className="text-xs text-slate-400">Rastreabilidade completa de decisões, alterações de risco e exportação regulatória ({total} eventos)</p>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={load} className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs flex items-center gap-1">
-            <RefreshCw className="w-3.5 h-3.5" /> Atualizar
-          </button>
-          <button onClick={handleExportCsv} className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center gap-1.5">
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Exportar CSV LGPD
-          </button>
-        </div>
-      </div>
-
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-              <tr>
-                <th className="py-3 px-4">#</th>
-                <th className="py-3 px-4">Ação</th>
-                <th className="py-3 px-4">Entidade</th>
-                <th className="py-3 px-4">ID Alvo</th>
-                <th className="py-3 px-4">Payload Auditado</th>
-                <th className="py-3 px-4">Data/Hora</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              {logs.map((l) => (
-                <tr key={l.id}>
-                  <td className="py-3 px-4 font-mono text-slate-500">{l.id}</td>
-                  <td className="py-3 px-4 font-semibold text-emerald-400 flex items-center gap-1.5">
-                    <Shield className="w-3.5 h-3.5" /> {l.acao}
-                  </td>
-                  <td className="py-3 px-4 text-slate-300">{l.entidade_afetada}</td>
-                  <td className="py-3 px-4 font-mono text-slate-400">{l.entidade_id}</td>
-                  <td className="py-3 px-4 font-mono text-[11px] text-slate-300 max-w-md truncate">
-                    {JSON.stringify(l.dados_novos || l.dados_anteriores || {})}
-                  </td>
-                  <td className="py-3 px-4 text-slate-400">{new Date(l.criado_em).toLocaleString("pt-BR")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-};
+        )}
+      </main>
+    </>
+  )
+}

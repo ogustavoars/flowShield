@@ -1,151 +1,290 @@
-import React, { useEffect, useState } from "react";
-import { Play, Eye, Filter, RefreshCw } from "lucide-react";
-import { apiFetch } from "../lib/api";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { apiFetch, formatBRL, formatDateTime } from '../lib/api'
+import { Icon } from '../components/ui'
 
-interface Props {
-  onSelectReview: (reviewObj: any) => void;
-}
+type ReviewStatus = 'PENDENTE' | 'EM_ANALISE' | 'CONCLUIDA' | 'ALL'
+type RiskFilter = 'ALL' | 'HIGH' | 'MEDIUM'
 
-export const ReviewQueueScreen: React.FC<Props> = ({ onSelectReview }) => {
-  const [items, setItems] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [status, setStatus] = useState("PENDENTE");
-  const [loading, setLoading] = useState(false);
-  const [claiming, setClaiming] = useState(false);
-  const [msg, setMsg] = useState("");
+export function ReviewQueueScreen({
+  onOpenDetail,
+}: {
+  onOpenDetail: (reviewId: string) => void
+}) {
+  const [status, setStatus] = useState<ReviewStatus>('PENDENTE')
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>('ALL')
+  const [search, setSearch] = useState('')
+  const [items, setItems] = useState<any[]>([])
+  const [total, setTotal] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const isFetchingRef = useRef(false)
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch(`/v1/reviews?status=${status}&limit=25`);
-      setItems(res.items || []);
-      setTotal(res.total || 0);
-    } finally {
-      setLoading(false);
+  const load = useCallback(async (silent = false) => {
+    if (isFetchingRef.current) return
+    isFetchingRef.current = true
+    if (!silent) {
+      setLoading(true)
+      setError(null)
     }
-  };
-
-  useEffect(() => { load(); }, [status]);
-
-  const handleClaimNext = async () => {
-    setClaiming(true);
-    setMsg("");
     try {
-      const res = await apiFetch("/v1/reviews/claim-next", { method: "POST" });
+      const res = await apiFetch<{ total: number; items: any[] }>(
+        `/v1/reviews?status=${status}&limit=50`
+      )
+      setItems(res.items || [])
+      setTotal(res.total || 0)
+    } catch (e: any) {
+      if (!silent) setError(e.message)
+    } finally {
+      isFetchingRef.current = false
+      if (!silent) setLoading(false)
+    }
+  }, [status])
+
+  useEffect(() => {
+    load(false)
+  }, [load])
+
+  // Atualização automática da fila a cada 8s (RF036 - AC02)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        load(true)
+      }
+    }, 8000)
+    return () => window.clearInterval(timer)
+  }, [load])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return items.filter((r) => {
+      const pct = Math.round((r.transacao?.fraud_score || 0) * 100)
+      if (riskFilter === 'HIGH' && pct < 75) return false
+      if (riskFilter === 'MEDIUM' && pct >= 75) return false
+      if (!q) return true
+      return (
+        String(r.transacao?.external_tx_id || '').toLowerCase().includes(q) ||
+        String(r.transacao?.dominio || '').toLowerCase().includes(q) ||
+        String(r.transacao?.entidade_origem_mascarada || '').toLowerCase().includes(q)
+      )
+    })
+  }, [items, search, riskFilter])
+
+  const cycleRiskFilter = () => {
+    setRiskFilter((prev) => (prev === 'ALL' ? 'HIGH' : prev === 'HIGH' ? 'MEDIUM' : 'ALL'))
+  }
+
+  const claimNext = async () => {
+    setBusyId('claim')
+    setError(null)
+    try {
+      const res = await apiFetch<{ item: any; message?: string }>('/v1/reviews/claim-next', {
+        method: 'POST',
+      })
       if (res.item) {
-        onSelectReview(res.item);
+        onOpenDetail(res.item.review_id)
       } else {
-        setMsg(res.message || "Fila vazia.");
+        setError(res.message || 'Nenhuma revisão pendente disponível.')
       }
     } catch (e: any) {
-      setMsg(e.message);
+      setError(e.message)
     } finally {
-      setClaiming(false);
+      setBusyId(null)
     }
-  };
+  }
 
-  const handleInspect = async (reviewId: string) => {
-    const detail = await apiFetch(`/v1/reviews/${reviewId}`);
-    onSelectReview(detail);
-  };
+  const statusLabel = (s: string) =>
+    s === 'PENDENTE' ? 'Pendente' : s === 'EM_ANALISE' ? 'Em Análise' : 'Concluído'
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <main className="review-main">
+      <div className="page-heading review-heading">
         <div>
-          <h2 className="text-xl font-bold text-white">Fila de Revisão Manual (Zona Cinzenta)</h2>
-          <p className="text-xs text-slate-400">Alocação concorrente sem colisão via PostgreSQL SELECT FOR UPDATE SKIP LOCKED</p>
+          <p className="eyebrow">HUMAN-IN-THE-LOOP · QUEUE</p>
+          <h2>Fila de Revisão Manual</h2>
+          <p>
+            Transações retidas pela matriz de Expected Value aguardando deliberação com
+            explicabilidade TreeSHAP.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="queue-summary">
+          <span className="live-dot" />
+          <p>
+            <strong>{total}</strong> casos no filtro atual (sync automático 8s)
+          </p>
+          <i />
           <button
-            onClick={handleClaimNext}
-            disabled={claiming}
-            className="bg-amber-600 hover:bg-amber-500 text-white font-medium px-4 py-2 rounded-lg text-xs flex items-center gap-2"
+            className="add-entry"
+            onClick={claimNext}
+            disabled={busyId === 'claim'}
+            style={{ height: 30, padding: '0 12px', fontSize: 11 }}
           >
-            <Play className="w-3.5 h-3.5" />
-            {claiming ? "Alocando..." : "Capturar Próximo Caso (SKIP LOCKED)"}
+            {busyId === 'claim' ? 'Alocando...' : 'Capturar Próximo Caso'}
           </button>
         </div>
       </div>
 
-      {msg && <div className="p-3 rounded-lg bg-slate-900 border border-slate-700 text-xs text-amber-300">{msg}</div>}
+      {error && (
+        <div
+          style={{
+            background: 'rgba(255,94,108,.12)',
+            border: '1px solid rgba(255,94,108,.35)',
+            color: '#ff5e6c',
+            padding: '10px 14px',
+            borderRadius: 10,
+            fontSize: 13,
+            marginBottom: 16,
+          }}
+        >
+          {error}
+        </div>
+      )}
 
-      <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div className="flex items-center gap-2 text-xs">
-          <Filter className="w-3.5 h-3.5 text-slate-400" />
-          {["PENDENTE", "EM_ANALISE", "CONCLUIDA", "ALL"].map((st) => (
+      <div className="review-toolbar">
+        <div className="status-tabs">
+          {(['PENDENTE', 'EM_ANALISE', 'CONCLUIDA', 'ALL'] as ReviewStatus[]).map((st) => (
             <button
               key={st}
+              className={status === st ? 'active' : ''}
               onClick={() => setStatus(st)}
-              className={`px-3 py-1 rounded-md transition ${
-                status === st ? "bg-emerald-600 text-white font-medium" : "text-slate-400 hover:bg-slate-800"
-              }`}
             >
-              {st}
+              {st === 'ALL' ? 'Todos' : statusLabel(st)}
+              {status === st && <span>{total}</span>}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-400">
-          <span>Total: <strong className="text-white">{total}</strong></span>
-          <button onClick={load} className="p-1.5 hover:bg-slate-800 rounded">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+
+        <div className="search-actions">
+          <div className="search-box">
+            <Icon name="search" size={14} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por ID externo, domínio ou entidade..."
+            />
+          </div>
+          <button className="filter-button" onClick={cycleRiskFilter} title="Alternar filtro de risco">
+            <Icon name="filter" size={14} />
+            Risco: {riskFilter === 'ALL' ? 'Todos' : riskFilter === 'HIGH' ? 'Alto (≥75%)' : 'Médio (<75%)'}
+          </button>
+          <button className="filter-button" onClick={() => load(false)}>
+            Atualizar
           </button>
         </div>
       </div>
 
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950/70 text-slate-400 border-b border-slate-800">
+      <div className="table-card">
+        <div className="table-scroll">
+          <table>
+            <thead>
               <tr>
-                <th className="py-3 px-4">ID Transação</th>
-                <th className="py-3 px-4">Domínio</th>
-                <th className="py-3 px-4">Valor</th>
-                <th className="py-3 px-4">Fraud Score</th>
-                <th className="py-3 px-4">EL (Approve / Reject / Rev)</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Ação</th>
+                <th>TRANSAÇÃO / DOMÍNIO</th>
+                <th>DATA / HORA</th>
+                <th>VALOR</th>
+                <th>FRAUD SCORE</th>
+                <th>RISCO</th>
+                <th>STATUS</th>
+                <th>DELIBERAÇÃO (XAI)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
-              {items.map((r) => (
-                <tr key={r.review_id} className="hover:bg-slate-800/40">
-                  <td className="py-3 px-4 font-mono text-slate-200">{r.transacao.external_tx_id}</td>
-                  <td className="py-3 px-4">
-                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-medium">{r.transacao.dominio}</span>
-                  </td>
-                  <td className="py-3 px-4 font-medium text-white">R$ {r.transacao.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</td>
-                  <td className="py-3 px-4 font-mono text-amber-400">{(r.transacao.fraud_score * 100).toFixed(2)}%</td>
-                  <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
-                    {r.transacao.expected_loss.approve.toFixed(2)} / {r.transacao.expected_loss.reject.toFixed(2)} / {r.transacao.expected_loss.analysis.toFixed(2)}
-                  </td>
-                  <td className="py-3 px-4">
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                      r.status === "PENDENTE" ? "bg-amber-500/15 text-amber-300" :
-                      r.status === "EM_ANALISE" ? "bg-sky-500/15 text-sky-300" : "bg-emerald-500/15 text-emerald-300"
-                    }`}>
-                      {r.status}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      onClick={() => handleInspect(r.review_id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white transition"
-                    >
-                      <Eye className="w-3.5 h-3.5" /> Inspecionar SHAP
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {items.length === 0 && (
+            <tbody>
+              {loading && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500">Nenhum caso encontrado para o filtro atual.</td>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8d98a5' }}>
+                    Carregando fila de revisão...
+                  </td>
                 </tr>
               )}
+              {!loading &&
+                filtered.map((r) => {
+                  const tx = r.transacao
+                  const pct = Math.round((tx.fraud_score || 0) * 100)
+                  const isHigh = pct >= 75
+                  const dt = formatDateTime(r.criado_em).split(' ')
+                  return (
+                    <tr key={r.review_id}>
+                      <td>
+                        <strong className="transaction-id">{tx.external_tx_id}</strong>
+                        <span className="pix-key">
+                          {tx.dominio} · {tx.entidade_origem_mascarada || '—'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="date">{dt[0]}</span>
+                        <span className="time">{dt[1] || ''}</span>
+                      </td>
+                      <td className="money">{formatBRL(tx.valor)}</td>
+                      <td>
+                        <div className="score-cell">
+                          <strong className={isHigh ? 'score-high' : 'score-medium'}>{pct}%</strong>
+                          <span className="score-track">
+                            <i
+                              className={isHigh ? 'high' : 'medium'}
+                              style={{ width: `${Math.min(100, pct)}%` }}
+                            />
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`risk-badge risk-badge--${isHigh ? 'high' : 'medium'}`}>
+                          <i />
+                          {isHigh ? 'ALTO' : 'MÉDIO'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`status status--${statusLabel(r.status).toLowerCase().replace(' ', '-')}`}>
+                          <i />
+                          {r.status === 'CONCLUIDA'
+                            ? `Concluído (${r.decisao_final})`
+                            : statusLabel(r.status)}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          {r.status !== 'CONCLUIDA' && (
+                            <>
+                              <button
+                                className="approve"
+                                title="Inspecionar XAI e Aprovar com justificativa (RF038/RF040)"
+                                onClick={() => onOpenDetail(r.review_id)}
+                              >
+                                <Icon name="check" size={14} />
+                              </button>
+                              <button
+                                className="block"
+                                title="Inspecionar XAI e Rejeitar com justificativa (RF039/RF040)"
+                                onClick={() => onOpenDetail(r.review_id)}
+                              >
+                                <Icon name="x" size={14} />
+                              </button>
+                            </>
+                          )}
+                          <button className="details" onClick={() => onOpenDetail(r.review_id)}>
+                            <span>XAI</span> Periciar caso
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
             </tbody>
           </table>
         </div>
+
+        {!loading && filtered.length === 0 && (
+          <div className="empty-state">
+            <strong>Nenhum caso encontrado neste filtro</strong>
+            <span>Altere a aba de status ou envie transações na zona de incerteza para /v1/transactions/eval.</span>
+          </div>
+        )}
+
+        <div className="table-footer">
+          <p>
+            Exibindo <strong>{filtered.length}</strong> de <strong>{total}</strong> registros
+          </p>
+        </div>
       </div>
-    </div>
-  );
-};
+    </main>
+  )
+}

@@ -1,302 +1,530 @@
-import React, { useEffect, useState } from "react";
-import { Sliders, ShieldBan, Key, Plus, Trash2, Copy } from "lucide-react";
-import { apiFetch } from "../lib/api";
+import React, { useEffect, useState } from 'react'
+import { apiFetch, AuthUser, formatBRL, formatDateTime } from '../lib/api'
+import { Icon, ProductHeader } from '../components/ui'
 
-export const CostRulesScreen: React.FC = () => {
-  const [rules, setRules] = useState<any[]>([]);
-  const [dominio, setDominio] = useState("PAYSIM");
-  const [fnMult, setFnMult] = useState(1.0);
-  const [fpFixo, setFpFixo] = useState(15.0);
-  const [revCusto, setRevCusto] = useState(4.5);
-  const [thApp, setThApp] = useState(0.2);
-  const [thRej, setThRej] = useState(0.8);
-  const [msg, setMsg] = useState("");
+export function CostRulesScreen({ user }: { user: AuthUser }) {
+  const [rules, setRules] = useState<any[]>([])
+  const [dominio, setDominio] = useState<'PAYSIM' | 'IEEE_CIS'>('PAYSIM')
+  const [fnMult, setFnMult] = useState(1.0)
+  const [fpFixo, setFpFixo] = useState(50.0)
+  const [revisaoManual, setRevisaoManual] = useState(15.0)
+  const [threshAprov, setThreshAprov] = useState(0.25)
+  const [threshRej, setThreshRej] = useState(0.75)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
 
-  const load = async () => setRules(await apiFetch("/v1/governance/cost-rules"));
-  useEffect(() => { load(); }, []);
+  const load = async () => {
+    const list = await apiFetch<any[]>('/v1/governance/cost-rules')
+    setRules(list || [])
+    const active = (list || []).find((r) => r.dominio === dominio && r.ativa) || (list || []).find((r) => r.dominio === dominio)
+    if (active) {
+      setFnMult(Number(active.custo_fn_multiplicador))
+      setFpFixo(Number(active.custo_fp_fixo))
+      setRevisaoManual(Number(active.custo_revisao_manual))
+      setThreshAprov(Number(active.threshold_aprovacao))
+      setThreshRej(Number(active.threshold_rejeicao))
+    }
+  }
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg("");
+  useEffect(() => {
+    load().catch(() => {})
+  }, [dominio])
+
+  const handleSave = async () => {
+    setError('')
     try {
-      const res = await apiFetch("/v1/governance/cost-rules", {
-        method: "POST",
+      await apiFetch('/v1/governance/cost-rules', {
+        method: 'POST',
         body: JSON.stringify({
           dominio,
           custo_fn_multiplicador: Number(fnMult),
           custo_fp_fixo: Number(fpFixo),
-          custo_revisao_manual: Number(revCusto),
-          threshold_aprovacao: Number(thApp),
-          threshold_rejeicao: Number(thRej),
+          custo_revisao_manual: Number(revisaoManual),
+          threshold_aprovacao: Number(threshAprov),
+          threshold_rejeicao: Number(threshRej),
         }),
-      });
-      setMsg(`Regra ${res.dominio} v${res.versao} publicada com invalidação imediata no Redis!`);
-      load();
+      })
+      setSaved(true)
+      load()
     } catch (err: any) {
-      setMsg(err.message);
+      setError(err.message)
     }
-  };
+  }
+
+  const activeRule = rules.find((r) => r.dominio === dominio && r.ativa)
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-white">Matriz de Risco & Expected Value Framework</h2>
-        <p className="text-xs text-slate-400">Calibração financeira dinâmica de custos de erro (FN, FP e Revisão) sem redeploy</p>
-      </div>
-
-      <form onSubmit={handleSave} className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-emerald-400" /> Publicar Nova Versão de Parâmetros
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+    <>
+      <ProductHeader current="Expected Value Framework" parent="Motor de Decisão" user={user} />
+      <main className="feature-main">
+        <div className="page-heading">
           <div>
-            <label className="text-slate-400 block mb-1">Domínio</label>
-            <select value={dominio} onChange={(e) => setDominio(e.target.value)} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white">
-              <option value="PAYSIM">PAYSIM</option>
-              <option value="IEEE_CIS">IEEE_CIS</option>
+            <p className="eyebrow">ESTRATÉGIA ECONÔMICA · VERSIONAMENTO IMUTÁVEL</p>
+            <h2>Expected Value Framework</h2>
+            <p>Parametrize custos de Falso Negativo, Falso Positivo, Revisão Manual e limiares de corte no banco.</p>
+          </div>
+          <div className="framework-actions">
+            <select
+              value={dominio}
+              onChange={(e) => { setDominio(e.target.value as 'PAYSIM' | 'IEEE_CIS'); setSaved(false) }}
+              style={{ background: '#10151d', border: '1px solid #222b36', color: '#f1f5f5', padding: '8px 12px', borderRadius: 8, fontSize: 12 }}
+            >
+              <option value="PAYSIM">Domínio PAYSIM</option>
+              <option value="IEEE_CIS">Domínio IEEE_CIS</option>
             </select>
-          </div>
-          <div>
-            <label className="text-slate-400 block mb-1">Mult. Custo FN</label>
-            <input type="number" step="0.1" value={fnMult} onChange={(e) => setFnMult(Number(e.target.value))} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-          </div>
-          <div>
-            <label className="text-slate-400 block mb-1">Custo FP Fixo (R$)</label>
-            <input type="number" step="0.5" value={fpFixo} onChange={(e) => setFpFixo(Number(e.target.value))} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-          </div>
-          <div>
-            <label className="text-slate-400 block mb-1">Custo Revisão (R$)</label>
-            <input type="number" step="0.5" value={revCusto} onChange={(e) => setRevCusto(Number(e.target.value))} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-          </div>
-          <div>
-            <label className="text-slate-400 block mb-1">Threshold Aprovação</label>
-            <input type="number" step="0.01" value={thApp} onChange={(e) => setThApp(Number(e.target.value))} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-          </div>
-          <div>
-            <label className="text-slate-400 block mb-1">Threshold Rejeição</label>
-            <input type="number" step="0.01" value={thRej} onChange={(e) => setThRej(Number(e.target.value))} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
+            <span className={saved ? 'save-state save-state--done' : 'save-state'}>
+              <i />{saved ? 'Persistido no PostgreSQL' : 'Edição pendente'}
+            </span>
+            <button className="save-framework" onClick={handleSave}>
+              <Icon name="check" size={15} />Salvar Nova Versão
+            </button>
           </div>
         </div>
-        {msg && <p className="text-xs text-emerald-400">{msg}</p>}
-        <button type="submit" className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-lg text-xs">
-          Ativar Regra em Produção (&lt; 1s Redis)
-        </button>
-      </form>
 
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-3 px-4">Domínio</th>
-              <th className="py-3 px-4">Versão</th>
-              <th className="py-3 px-4">Mult. FN</th>
-              <th className="py-3 px-4">FP Fixo</th>
-              <th className="py-3 px-4">Revisão</th>
-              <th className="py-3 px-4">Zona Cinzenta (p)</th>
-              <th className="py-3 px-4">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800">
-            {rules.map((r) => (
-              <tr key={r.id}>
-                <td className="py-3 px-4 font-semibold text-white">{r.dominio}</td>
-                <td className="py-3 px-4 font-mono">v{r.versao}</td>
-                <td className="py-3 px-4 font-mono">{r.custo_fn_multiplicador}x</td>
-                <td className="py-3 px-4 font-mono">R$ {r.custo_fp_fixo}</td>
-                <td className="py-3 px-4 font-mono">R$ {r.custo_revisao_manual}</td>
-                <td className="py-3 px-4 font-mono">{r.threshold_aprovacao} → {r.threshold_rejeicao}</td>
-                <td className="py-3 px-4">
-                  <span className={`px-2 py-0.5 rounded text-[11px] ${r.ativa ? "bg-emerald-500/20 text-emerald-300" : "bg-slate-800 text-slate-500"}`}>
-                    {r.ativa ? "ATIVA" : "HISTÓRICO"}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-};
+        {error && <p className="danger-text" style={{ marginBottom: 12, fontSize: 12 }}>{error}</p>}
 
-export const RestrictionsScreen: React.FC = () => {
-  const [items, setItems] = useState<any[]>([]);
-  const [tipoLista, setTipoLista] = useState("BLACKLIST");
-  const [tipoEntidade, setTipoEntidade] = useState("CONTA_ORIGEM");
-  const [valor, setValor] = useState("");
-  const [motivo, setMotivo] = useState("");
+        <div className="framework-layout">
+          <div className="framework-main">
+            <div className="panel matrix-card">
+              <div className="section-title">
+                <div>
+                  <p className="eyebrow">MATRIZ DINÂMICA DE CUSTOS</p>
+                  <h3>Política econômica ativa ({dominio})</h3>
+                  <span>Decisão minimiza Expected Loss: min(EL_Approve, EL_Reject, EL_Analysis) com cache invalidado no Redis.</span>
+                </div>
+                <span className="version-badge">VERSÃO {activeRule?.versao ?? 1}</span>
+              </div>
+              <div className="matrix-wrap">
+                <div className="axis-label axis-label--y">SCORE PREDITIVO DE RISCO <Icon name="arrow" size={13} /></div>
+                <div className="risk-matrix">
+                  <div className="quadrant quadrant--critical">
+                    <span className="quad-code">Q1</span>
+                    <div><strong>Score ≥ {(threshRej * 100).toFixed(0)}%</strong><p>EL_Reject &lt; EL_Approve e EL_Analysis</p></div>
+                    <strong className="danger-text">Hard Block (REJECTED)</strong>
+                    <small>Custo FN = {fnMult.toFixed(2)} × Valor</small>
+                  </div>
+                  <div className="quadrant quadrant--monitor">
+                    <span className="quad-code">Q2</span>
+                    <div><strong>Baixo Valor + Score Intermediário</strong><p>Perda esperada menor que atrito</p></div>
+                    <strong>Aprovação Econômica</strong>
+                    <small>Custo FP = {formatBRL(fpFixo)}</small>
+                  </div>
+                  <div className="quadrant quadrant--review">
+                    <span className="quad-code">Q3</span>
+                    <div><strong>Zona Cinzenta ({(threshAprov * 100).toFixed(0)}% – {(threshRej * 100).toFixed(0)}%)</strong><p>Encaminhado para fila humana</p></div>
+                    <strong style={{ color: '#f3b64b' }}>Fila de Revisão (ANALYSIS)</strong>
+                    <small>Custo Revisão = {formatBRL(revisaoManual)}</small>
+                  </div>
+                  <div className="quadrant quadrant--clear">
+                    <span className="quad-code">Q4</span>
+                    <div><strong>Score ≤ {(threshAprov * 100).toFixed(0)}%</strong><p>Aprovação direta sem fricção</p></div>
+                    <strong className="safe-text">Aprovar (APPROVED)</strong>
+                    <small>V{activeRule?.versao ?? 1} ativa</small>
+                  </div>
+                </div>
+                <div className="axis-label axis-label--x">VALOR MONETÁRIO (R$) <Icon name="arrow" size={13} /></div>
+              </div>
+            </div>
 
-  const load = async () => setItems(await apiFetch("/v1/governance/restrictions"));
-  useEffect(() => { load(); }, []);
+            <div className="thresholds">
+              <article className="panel threshold-card">
+                <div>
+                  <span className="threshold-icon">×</span>
+                  <p><strong>Multiplicador Falso Negativo (FN)</strong><small>Fator aplicado sobre o valor da fraude não detectada.</small></p>
+                  <output>{fnMult.toFixed(2)}x</output>
+                </div>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="5"
+                  step="0.1"
+                  value={fnMult}
+                  onChange={(e) => { setFnMult(Number(e.target.value)); setSaved(false) }}
+                  style={{ '--range-progress': `${((fnMult - 0.5) / 4.5) * 100}%` } as React.CSSProperties}
+                />
+                <div className="range-labels"><span>0.5x</span><span>5.0x</span></div>
+              </article>
+
+              <article className="panel threshold-card">
+                <div>
+                  <span className="threshold-icon threshold-icon--score">R$</span>
+                  <p><strong>Custo Falso Positivo (FP)</strong><small>Custo de atrito por bloquear um cliente legítimo.</small></p>
+                  <output>{formatBRL(fpFixo)}</output>
+                </div>
+                <input
+                  type="range"
+                  min="5"
+                  max="500"
+                  step="5"
+                  value={fpFixo}
+                  onChange={(e) => { setFpFixo(Number(e.target.value)); setSaved(false) }}
+                  style={{ '--range-progress': `${((fpFixo - 5) / 495) * 100}%` } as React.CSSProperties}
+                />
+                <div className="range-labels"><span>R$ 5</span><span>R$ 500</span></div>
+              </article>
+            </div>
+          </div>
+
+          <aside className="simulation-card">
+            <div className="simulation-header">
+              <span><Icon name="pulse" size={17} /></span>
+              <div><p className="eyebrow">PARÂMETROS PERSISTIDOS</p><h3>Revisão & Limiares</h3></div>
+              <b>V{activeRule?.versao ?? 1}</b>
+            </div>
+            <div className="simulation-period"><span>DOMÍNIO SELECIONADO</span><strong>{dominio}</strong></div>
+            <div className="impact-primary">
+              <span>CUSTO POR ANÁLISE HUMANA</span>
+              <strong>{formatBRL(revisaoManual)}</strong>
+              <p><Icon name="trend" size={13} />Ajuste abaixo antes de salvar</p>
+            </div>
+            <div style={{ padding: '10px 0', display: 'grid', gap: 10 }}>
+              <label style={{ fontSize: 11, color: '#9fb0bf' }}>
+                Custo Revisão Manual: {formatBRL(revisaoManual)}
+                <input type="range" min="1" max="150" step="1" value={revisaoManual} onChange={(e) => { setRevisaoManual(Number(e.target.value)); setSaved(false) }} style={{ width: '100%' }} />
+              </label>
+              <label style={{ fontSize: 11, color: '#9fb0bf' }}>
+                Threshold Aprovação: {(threshAprov * 100).toFixed(0)}%
+                <input type="range" min="0.05" max="0.60" step="0.01" value={threshAprov} onChange={(e) => { setThreshAprov(Number(e.target.value)); setSaved(false) }} style={{ width: '100%' }} />
+              </label>
+              <label style={{ fontSize: 11, color: '#9fb0bf' }}>
+                Threshold Rejeição: {(threshRej * 100).toFixed(0)}%
+                <input type="range" min="0.40" max="0.98" step="0.01" value={threshRej} onChange={(e) => { setThreshRej(Number(e.target.value)); setSaved(false) }} style={{ width: '100%' }} />
+              </label>
+            </div>
+            <div className="impact-list">
+              <div><span>Histórico de versões</span><strong>{rules.filter((r) => r.dominio === dominio).length}</strong></div>
+              <div><span>Última atualização</span><strong>{formatDateTime(activeRule?.criado_em)}</strong></div>
+            </div>
+            <div className="simulation-disclaimer"><Icon name="clock" size={13} />Cada salvamento cria uma nova versão ativa e invalida o cache Redis.</div>
+          </aside>
+        </div>
+      </main>
+    </>
+  )
+}
+
+export function RestrictionsScreen({ user }: { user: AuthUser }) {
+  const [items, setItems] = useState<any[]>([])
+  const [activeList, setActiveList] = useState<'WHITELIST' | 'BLACKLIST'>('BLACKLIST')
+  const [tipoEntidade, setTipoEntidade] = useState<'CONTA_ORIGEM' | 'CPF_HASH' | 'CARTAO_BIN' | 'IP'>('CONTA_ORIGEM')
+  const [valor, setValor] = useState('')
+  const [motivo, setMotivo] = useState('')
+  const [query, setQuery] = useState('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = async () => setItems((await apiFetch<any[]>('/v1/governance/restrictions')) || [])
+  useEffect(() => { load().catch(() => {}) }, [])
 
   const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await apiFetch("/v1/governance/restrictions", {
-      method: "POST",
-      body: JSON.stringify({ tipo_lista: tipoLista, tipo_entidade: tipoEntidade, valor, motivo }),
-    });
-    setValor("");
-    setMotivo("");
-    load();
-  };
+    e.preventDefault()
+    if (!valor.trim() || !motivo.trim()) return
+    setError('')
+    try {
+      await apiFetch('/v1/governance/restrictions', {
+        method: 'POST',
+        body: JSON.stringify({
+          tipo_lista: activeList,
+          tipo_entidade: tipoEntidade,
+          valor: valor.trim(),
+          motivo: motivo.trim(),
+        }),
+      })
+      setValor('')
+      setMotivo('')
+      setModalOpen(false)
+      load()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
 
-  const handleDeactivate = async (id: string) => {
-    await apiFetch(`/v1/governance/restrictions/${id}`, { method: "DELETE" });
-    load();
-  };
+  const handleDelete = async (id: string) => {
+    await apiFetch(`/v1/governance/restrictions/${id}`, { method: 'DELETE' })
+    load()
+  }
+
+  const whitelistCount = items.filter((i) => i.tipo_lista === 'WHITELIST').length
+  const blacklistCount = items.filter((i) => i.tipo_lista === 'BLACKLIST').length
+  const rows = items.filter(
+    (i) =>
+      i.tipo_lista === activeList &&
+      `${i.valor_mascarado || ''} ${i.motivo || ''} ${i.tipo_entidade || ''}`.toLowerCase().includes(query.toLowerCase())
+  )
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-white">Listas de Restrição (Whitelist / Blacklist)</h2>
-        <p className="text-xs text-slate-400">Bypass determinístico antes da inferência ML com sincronização instantânea no Redis</p>
-      </div>
+    <>
+      <ProductHeader current="Listas de Restrição" parent="Administração" user={user} />
+      <main className="feature-main">
+        <div className="page-heading">
+          <div>
+            <p className="eyebrow">GOVERNANÇA & CONTROLE · HASH SHA-256</p>
+            <h2>Gestão de listas de restrição</h2>
+            <p>Gerencie exceções (Whitelist) e bloqueios determinísticos (Blacklist) aplicados antes da inferência ML.</p>
+          </div>
+          <button className="add-entry" onClick={() => setModalOpen(true)}>+ Adicionar Nova Entrada</button>
+        </div>
 
-      <form onSubmit={handleAdd} className="bg-slate-900 border border-slate-800 rounded-xl p-4 grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
-        <select value={tipoLista} onChange={(e) => setTipoLista(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white">
-          <option value="BLACKLIST">BLACKLIST</option>
-          <option value="WHITELIST">WHITELIST</option>
-        </select>
-        <select value={tipoEntidade} onChange={(e) => setTipoEntidade(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white">
-          <option value="CONTA_ORIGEM">CONTA_ORIGEM</option>
-          <option value="CPF_HASH">CPF_HASH</option>
-          <option value="CARTAO_BIN">CARTAO_BIN</option>
-          <option value="IP">IP</option>
-        </select>
-        <input required placeholder="Identificador ou Hash..." value={valor} onChange={(e) => setValor(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-        <input required placeholder="Motivo regulatório/risco..." value={motivo} onChange={(e) => setMotivo(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-        <button type="submit" className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg px-3 py-2 flex items-center justify-center gap-1">
-          <Plus className="w-3.5 h-3.5" /> Adicionar Regra
-        </button>
-      </form>
+        <div className="list-tabs">
+          <button className={activeList === 'WHITELIST' ? 'active' : ''} onClick={() => setActiveList('WHITELIST')}>
+            <span className="list-tab-icon allow"><Icon name="check" size={14} /></span>
+            <p><strong>Whitelist</strong><small>Entidades permitidas</small></p>
+            <b>{whitelistCount}</b>
+          </button>
+          <button className={activeList === 'BLACKLIST' ? 'active' : ''} onClick={() => setActiveList('BLACKLIST')}>
+            <span className="list-tab-icon deny"><Icon name="x" size={14} /></span>
+            <p><strong>Blacklist</strong><small>Entidades bloqueadas</small></p>
+            <b>{blacklistCount}</b>
+          </button>
+        </div>
 
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-3 px-4">Lista</th>
-              <th className="py-3 px-4">Entidade</th>
-              <th className="py-3 px-4">Valor</th>
-              <th className="py-3 px-4">Motivo</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-right">Ação</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800">
-            {items.map((r) => (
-              <tr key={r.id}>
-                <td className="py-3 px-4">
-                  <span className={`px-2 py-0.5 rounded font-semibold ${r.tipo_lista === "BLACKLIST" ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"}`}>
-                    {r.tipo_lista}
-                  </span>
-                </td>
-                <td className="py-3 px-4 text-slate-300">{r.tipo_entidade}</td>
-                <td className="py-3 px-4 font-mono text-white">{r.valor}</td>
-                <td className="py-3 px-4 text-slate-400">{r.motivo}</td>
-                <td className="py-3 px-4">{r.ativo ? <span className="text-emerald-400">Ativa</span> : <span className="text-slate-500">Inativa</span>}</td>
-                <td className="py-3 px-4 text-right">
-                  {r.ativo && (
-                    <button onClick={() => handleDeactivate(r.id)} className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-1">
-                      <Trash2 className="w-3.5 h-3.5" /> Revogar
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-};
+        <div className="list-toolbar">
+          <label className="search-box">
+            <Icon name="search" size={17} />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por valor mascarado ou motivo..." />
+          </label>
+        </div>
 
-export const GatewaysScreen: React.FC = () => {
-  const [gateways, setGateways] = useState<any[]>([]);
-  const [nome, setNome] = useState("");
-  const [rps, setRps] = useState(500);
-  const [burst, setBurst] = useState(1000);
-  const [newKey, setNewKey] = useState("");
+        <div className="table-card restriction-table">
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>TIPO</th>
+                  <th>VALOR CADASTRADO</th>
+                  <th>MOTIVO</th>
+                  <th>DATA DE INCLUSÃO</th>
+                  <th>STATUS</th>
+                  <th>AÇÕES</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, index) => (
+                  <tr key={row.id}>
+                    <td><span className={`entity-type entity-type--${index % 4}`}><Icon name="lock" size={13} />{row.tipo_entidade}</span></td>
+                    <td><strong className="entity-value">{row.valor_mascarado}</strong></td>
+                    <td><span className="reason">{row.motivo}</span></td>
+                    <td><span className="date">{formatDateTime(row.criado_em)}</span></td>
+                    <td><span className="no-expiry"><i />Ativo no Redis</span></td>
+                    <td>
+                      <button className="block" title="Remover" onClick={() => handleDelete(row.id)}>
+                        <Icon name="x" size={15} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {rows.length === 0 && (
+              <div className="empty-state">
+                <Icon name="shield" size={22} />
+                <strong>Nenhuma entrada ativa em {activeList}</strong>
+                <span>Clique em "+ Adicionar Nova Entrada" para cadastrar.</span>
+              </div>
+            )}
+          </div>
+          <div className="table-footer">
+            <p>Exibindo <strong>{rows.length}</strong> entradas ativas</p>
+            <p>Armazenamento com hash SHA-256 e mascaramento LGPD</p>
+          </div>
+        </div>
+      </main>
 
-  const load = async () => setGateways(await apiFetch("/v1/governance/gateways"));
-  useEffect(() => { load(); }, []);
+      {modalOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true">
+          <div className="entry-modal">
+            <div className="modal-header">
+              <div>
+                <span className="modal-shield"><Icon name="shield" size={17} /></span>
+                <p><strong>Nova Entrada na {activeList}</strong><small>Aplicação imediata no motor de decisão.</small></p>
+              </div>
+              <button onClick={() => setModalOpen(false)} aria-label="Fechar"><Icon name="x" size={18} /></button>
+            </div>
+            <form onSubmit={handleAdd}>
+              <label className="modal-field">
+                <span>Tipo de Entidade <b>*</b></span>
+                <div className="modal-input">
+                  <select value={tipoEntidade} onChange={(e) => setTipoEntidade(e.target.value as any)}>
+                    <option value="CONTA_ORIGEM">CONTA_ORIGEM (Conta / ID)</option>
+                    <option value="CPF_HASH">CPF_HASH (CPF / CNPJ)</option>
+                    <option value="CARTAO_BIN">CARTAO_BIN (BIN do Cartão)</option>
+                    <option value="IP">IP (Endereço IP)</option>
+                  </select>
+                  <Icon name="chevron" size={15} />
+                </div>
+              </label>
+              <label className="modal-field">
+                <span>Valor <b>*</b></span>
+                <div className="modal-input">
+                  <input required value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Ex: C192837465 ou 192.168.0.10" />
+                </div>
+                <small>Convertido em hash SHA-256 no servidor antes da persistência.</small>
+              </label>
+              <label className="modal-field">
+                <span>Motivação <b>*</b></span>
+                <textarea required minLength={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Descreva o motivo operacional..." />
+              </label>
+              {error && <p className="danger-text" style={{ fontSize: 12 }}>{error}</p>}
+              <div className="modal-footer">
+                <button type="button" onClick={() => setModalOpen(false)}>Cancelar</button>
+                <button type="submit"><Icon name="lock" size={14} />Salvar na {activeList}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function GatewaysScreen({ user }: { user: AuthUser }) {
+  const [gateways, setGateways] = useState<any[]>([])
+  const [createOpen, setCreateOpen] = useState(false)
+  const [nome, setNome] = useState('')
+  const [rps, setRps] = useState(500)
+  const [burst, setBurst] = useState(1000)
+  const [newKey, setNewKey] = useState<string | null>(null)
+  const [createdName, setCreatedName] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  const load = async () => setGateways((await apiFetch<any[]>('/v1/governance/gateways')) || [])
+  useEffect(() => { load().catch(() => {}) }, [])
 
   const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await apiFetch("/v1/governance/gateways", {
-      method: "POST",
-      body: JSON.stringify({ nome, rate_limit_rps: Number(rps), burst_capacity: Number(burst) }),
-    });
-    setNewKey(res.api_key_once);
-    setNome("");
-    load();
-  };
+    e.preventDefault()
+    if (!nome.trim()) return
+    const res = await apiFetch('/v1/governance/gateways', {
+      method: 'POST',
+      body: JSON.stringify({ nome: nome.trim(), rate_limit_rps: Number(rps), burst_capacity: Number(burst) }),
+    })
+    setCreatedName(nome.trim())
+    setNewKey(res.api_key_once)
+    setNome('')
+    setCreateOpen(false)
+    load()
+  }
 
-  const toggleActive = async (gw: any) => {
+  const toggleGateway = async (gw: any) => {
     await apiFetch(`/v1/governance/gateways/${gw.id}`, {
-      method: "PATCH",
+      method: 'PATCH',
       body: JSON.stringify({ ativo: !gw.ativo }),
-    });
-    load();
-  };
+    })
+    load()
+  }
+
+  const copyKey = async () => {
+    if (!newKey) return
+    await navigator.clipboard?.writeText(newKey)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1800)
+  }
+
+  const activeGateways = gateways.filter((g) => g.ativo)
+  const totalRps = activeGateways.reduce((acc, g) => acc + Number(g.rate_limit_rps || 0), 0)
+  const totalBurst = activeGateways.reduce((acc, g) => acc + Number(g.burst_capacity || 0), 0)
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-white">Gateways Clientes & Rate Limiting (Token Bucket)</h2>
-        <p className="text-xs text-slate-400">Provisionamento de X-API-Key SHA-256 e controle de vazão por integrador</p>
-      </div>
-
-      {newKey && (
-        <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-xs flex items-center justify-between">
+    <>
+      <ProductHeader current="Gateways & API Keys" parent="Integrações" user={user} />
+      <main className="feature-main">
+        <div className="page-heading">
           <div>
-            <p className="font-bold text-emerald-300">Chave Gerada (copie agora, não será exibida novamente):</p>
-            <p className="font-mono text-white mt-1">{newKey}</p>
+            <p className="eyebrow">INTEGRAÇÕES B2B · TOKEN BUCKET</p>
+            <h2>Gateways parceiros</h2>
+            <p>Gerencie clientes integrados, limites de vazão (RPS/Burst) e credenciais da API FlowShield.</p>
           </div>
-          <button onClick={() => navigator.clipboard.writeText(newKey)} className="px-3 py-1.5 rounded bg-emerald-600 text-white flex items-center gap-1">
-            <Copy className="w-3.5 h-3.5" /> Copiar
-          </button>
+          <button className="add-entry" onClick={() => setCreateOpen(true)}>+ Cadastrar Novo Gateway</button>
+        </div>
+
+        <div className="gateway-stats">
+          <article><span className="metric-icon metric-icon--green"><Icon name="grid" size={16} /></span><p><span>GATEWAYS ATIVOS</span><strong>{String(activeGateways.length).padStart(2, '0')}</strong><small>de {gateways.length} cadastrados</small></p></article>
+          <article><span className="metric-icon metric-icon--blue"><Icon name="pulse" size={16} /></span><p><span>VAZÃO AGREGADA</span><strong>{totalRps.toLocaleString('pt-BR')} RPS</strong><small>soma dos gateways ativos</small></p></article>
+          <article><span className="metric-icon metric-icon--purple"><Icon name="lock" size={16} /></span><p><span>BURST AGREGADO</span><strong>{totalBurst.toLocaleString('pt-BR')}</strong><small>capacidade máxima de pico</small></p></article>
+          <article><span className="gateway-uptime"><i /></span><p><span>ENDPOINTS</span><strong>{gateways.length > 0 ? 'PRONTO' : 'SEM GATEWAY'}</strong><small>autenticação via X-API-Key</small></p></article>
+        </div>
+
+        <div className="table-card restriction-table gateways-table">
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>CLIENTE / GATEWAY</th>
+                  <th>PREFIXO KEY</th>
+                  <th>RATE LIMIT</th>
+                  <th>STATUS</th>
+                  <th>CRIADO EM</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gateways.map((gw, index) => {
+                  const initials = gw.nome.split(' ').map((p: string) => p[0]).join('').slice(0, 2).toUpperCase()
+                  return (
+                    <tr key={gw.id}>
+                      <td>
+                        <div className="gateway-client">
+                          <span className={`client-logo client-logo--${index % 5}`}>{initials}</span>
+                          <p><strong>{gw.nome}</strong><small>ID: {String(gw.id).slice(0, 8)}</small></p>
+                        </div>
+                      </td>
+                      <td><span className="gateway-id">{gw.key_prefix}••••••••</span></td>
+                      <td><strong>{gw.rate_limit_rps} req/s</strong> <small style={{ color: '#8d98a5' }}>(burst {gw.burst_capacity})</small></td>
+                      <td>
+                        <label className="toggle-control">
+                          <input type="checkbox" checked={!!gw.ativo} onChange={() => toggleGateway(gw)} />
+                          <span /><b>{gw.ativo ? 'Ativo' : 'Inativo'}</b>
+                        </label>
+                      </td>
+                      <td><span className="date">{formatDateTime(gw.criado_em)}</span></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="table-footer">
+            <p>Exibindo <strong>{gateways.length} gateways</strong> cadastrados</p>
+            <span className="api-health"><i />Sincronizado com PostgreSQL e Redis</span>
+          </div>
+        </div>
+      </main>
+
+      {createOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true">
+          <div className="entry-modal">
+            <div className="modal-header">
+              <div><span className="modal-shield"><Icon name="lock" size={17} /></span><p><strong>Cadastrar Novo Gateway</strong><small>Gera uma API Key única para ingestão transacional.</small></p></div>
+              <button onClick={() => setCreateOpen(false)}><Icon name="x" size={18} /></button>
+            </div>
+            <form onSubmit={handleCreate}>
+              <label className="modal-field"><span>Nome do Parceiro <b>*</b></span><div className="modal-input"><input required minLength={3} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: NovaCart Commerce" /></div></label>
+              <label className="modal-field"><span>Rate Limit (RPS) <b>*</b></span><div className="modal-input"><input type="number" min="10" max="20000" required value={rps} onChange={(e) => setRps(Number(e.target.value))} /></div></label>
+              <label className="modal-field"><span>Burst Capacity <b>*</b></span><div className="modal-input"><input type="number" min="20" max="50000" required value={burst} onChange={(e) => setBurst(Number(e.target.value))} /></div></label>
+              <div className="modal-footer">
+                <button type="button" onClick={() => setCreateOpen(false)}>Cancelar</button>
+                <button type="submit"><Icon name="lock" size={14} />Emitir API Key</button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
-      <form onSubmit={handleCreate} className="bg-slate-900 border border-slate-800 rounded-xl p-4 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-        <input required placeholder="Nome do Gateway (ex: Checkout Pix)" value={nome} onChange={(e) => setNome(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-        <input type="number" placeholder="RPS" value={rps} onChange={(e) => setRps(Number(e.target.value))} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-        <input type="number" placeholder="Burst" value={burst} onChange={(e) => setBurst(Number(e.target.value))} className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-white" />
-        <button type="submit" className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg px-3 py-2 flex items-center justify-center gap-1">
-          <Key className="w-3.5 h-3.5" /> Emitir X-API-Key
-        </button>
-      </form>
-
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-3 px-4">Gateway</th>
-              <th className="py-3 px-4">Prefixo Key</th>
-              <th className="py-3 px-4">Rate Limit</th>
-              <th className="py-3 px-4">Burst</th>
-              <th className="py-3 px-4">Status</th>
-              <th className="py-3 px-4 text-right">Controle</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800">
-            {gateways.map((g) => (
-              <tr key={g.id}>
-                <td className="py-3 px-4 font-medium text-white">{g.nome}</td>
-                <td className="py-3 px-4 font-mono text-slate-300">{g.api_key_prefix}...</td>
-                <td className="py-3 px-4 font-mono">{g.rate_limit_rps} RPS</td>
-                <td className="py-3 px-4 font-mono">{g.burst_capacity}</td>
-                <td className="py-3 px-4">{g.ativo ? <span className="text-emerald-400">Ativo</span> : <span className="text-rose-400">Bloqueado</span>}</td>
-                <td className="py-3 px-4 text-right">
-                  <button onClick={() => toggleActive(g)} className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">
-                    {g.ativo ? "Bloquear" : "Reativar"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-};
+      {newKey && (
+        <div className="modal-overlay api-key-overlay" role="dialog" aria-modal="true">
+          <div className="api-key-modal">
+            <div className="api-key-success">
+              <span><Icon name="check" size={20} /></span>
+              <div><p className="eyebrow">CREDENCIAL EMITIDA</p><h3>API Key gerada com sucesso</h3><small>Gateway {createdName}</small></div>
+              <button onClick={() => setNewKey(null)}><Icon name="x" size={18} /></button>
+            </div>
+            <div className="one-time-warning"><Icon name="shield" size={16} /><p><strong>Esta chave será exibida uma única vez</strong><span>Copie agora para testar no Simulador Real-Time ou integrar seu gateway.</span></p></div>
+            <div className="token-block">
+              <div><span>API KEY · LIVE</span><strong>{newKey}</strong></div>
+              <button onClick={copyKey}><Icon name={copied ? 'check' : 'external'} size={15} />{copied ? 'Chave copiada' : 'Copiar Chave'}</button>
+            </div>
+            <div className="key-footer"><p><Icon name="lock" size={13} />Apenas o hash SHA-256 fica armazenado no banco.</p><button onClick={() => setNewKey(null)}>Concluído</button></div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

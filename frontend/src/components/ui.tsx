@@ -15,9 +15,26 @@ export type NavKey =
   | 'users'
 
 export type IconName =
-  | 'shield' | 'lock' | 'eye' | 'eyeOff' | 'arrow' | 'grid' | 'pulse'
-  | 'review' | 'rules' | 'report' | 'settings' | 'bell' | 'chevron'
-  | 'search' | 'filter' | 'check' | 'x' | 'external' | 'trend' | 'clock'
+  | 'shield'
+  | 'lock'
+  | 'eye'
+  | 'eyeOff'
+  | 'arrow'
+  | 'grid'
+  | 'pulse'
+  | 'review'
+  | 'rules'
+  | 'report'
+  | 'settings'
+  | 'bell'
+  | 'chevron'
+  | 'search'
+  | 'filter'
+  | 'check'
+  | 'x'
+  | 'external'
+  | 'trend'
+  | 'clock'
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -42,7 +59,11 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     trend: <><path d="m3 17 6-6 4 4 8-9" /><path d="M15 6h6v6" /></>,
     clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   }
-  return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[name]}
+    </svg>
+  )
 }
 
 export function Brand({ compact = false }: { compact?: boolean }) {
@@ -52,6 +73,31 @@ export function Brand({ compact = false }: { compact?: boolean }) {
       <span className="brand-word">Flow<span>Shield</span></span>
       {!compact && <span className="brand-suite">Operations Suite</span>}
     </div>
+  )
+}
+
+export function Sparkline({ color = 'green' }: { color?: 'green' | 'blue' }) {
+  return (
+    <svg className={`sparkline sparkline--${color}`} viewBox="0 0 100 30" preserveAspectRatio="none">
+      <path className="spark-area" d="M0 25 L0 21 L12 18 L24 22 L36 13 L48 15 L60 8 L72 12 L84 4 L100 7 L100 30 Z" />
+      <path d="M0 21 L12 18 L24 22 L36 13 L48 15 L60 8 L72 12 L84 4 L100 7" />
+    </svg>
+  )
+}
+
+export function ProductHeader({ current, parent = 'Operações', user }: { current: string; parent?: string; user: AuthUser }) {
+  const initials = user.nome.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase()
+  return (
+    <header className="review-topbar product-header">
+      <Brand compact />
+      <div className="review-breadcrumb"><span>{parent}</span><i>/</i><strong>{current}</strong></div>
+      <div className="review-user">
+        <button className="icon-button" aria-label="Notificações"><Icon name="bell" /><span className="notification-dot" /></button>
+        <span className="avatar">{initials}</span>
+        <p><strong>{user.nome}</strong><small>{user.perfil}</small></p>
+        <Icon name="chevron" size={14} />
+      </div>
+    </header>
   )
 }
 
@@ -68,14 +114,14 @@ export function AppSidebar({
   onSelect: (key: NavKey) => void
   onLogout: () => void
 }) {
-  const opsItems: Array<{ key: NavKey; icon: IconName; label: string; badge?: number; perm?: string }> = [
+  const ops: Array<{ key: NavKey; icon: IconName; label: string; badge?: number; perm?: string }> = [
     { key: 'dashboard', icon: 'grid', label: 'Visão Geral' },
     { key: 'simulator', icon: 'pulse', label: 'Simulador Real-Time' },
     { key: 'review', icon: 'review', label: 'Fila de Revisão', badge: pendingCount, perm: 'reviews:read' },
     { key: 'xai', icon: 'eye', label: 'Explicabilidade (XAI)', perm: 'reviews:read' },
     { key: 'alerts', icon: 'bell', label: 'Alertas de Surto', perm: 'alerts:read' },
   ]
-  const govItems: Array<{ key: NavKey; icon: IconName; label: string; perm?: string }> = [
+  const gov: Array<{ key: NavKey; icon: IconName; label: string; perm?: string }> = [
     { key: 'expected-value', icon: 'rules', label: 'Expected Value', perm: 'dashboard:read' },
     { key: 'restrictions', icon: 'shield', label: 'Listas de Restrição', perm: 'dashboard:read' },
     { key: 'mlops', icon: 'trend', label: 'MLOps & Drift', perm: 'models:read' },
@@ -90,7 +136,7 @@ export function AppSidebar({
       <div className="side-brand" style={{ cursor: 'pointer' }} onClick={() => onSelect('dashboard')}><Brand compact /></div>
       <nav>
         <span className="nav-label">OPERAÇÕES</span>
-        {opsItems.filter((i) => !i.perm || hasPermission(user, i.perm)).map((item) => (
+        {ops.filter((i) => !i.perm || hasPermission(user, i.perm)).map((item) => (
           <a
             href={`#${item.key}`}
             key={item.key}
@@ -103,7 +149,7 @@ export function AppSidebar({
           </a>
         ))}
         <span className="nav-label nav-label--second">GOVERNANÇA & MLOPS</span>
-        {govItems.filter((i) => !i.perm || hasPermission(user, i.perm)).map((item) => (
+        {gov.filter((i) => !i.perm || hasPermission(user, i.perm)).map((item) => (
           <a
             href={`#${item.key}`}
             key={item.key}
@@ -120,7 +166,7 @@ export function AppSidebar({
         <p>XGBoost PaySim & IEEE-CIS ativos</p>
         <div className="health-bars"><i /><i /><i /><i /><i /><i /><i /><i /></div>
       </div>
-      <div className="side-user" title="Clique para encerrar sessão" style={{ cursor: 'pointer' }} onClick={onLogout}>
+      <div className="side-user" title="Clique para sair" style={{ cursor: 'pointer' }} onClick={onLogout}>
         <span className="avatar">{initials}</span>
         <p><strong>{user.nome}</strong><small>{user.perfil} · Sair</small></p>
         <Icon name="external" size={14} />

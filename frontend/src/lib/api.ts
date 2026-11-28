@@ -9,30 +9,29 @@ export interface AuthUser {
 const TOKEN_KEY = 'flowshield_token'
 const USER_KEY = 'flowshield_user'
 
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY)
+export const getStoredToken = () => localStorage.getItem(TOKEN_KEY)
+
+export const getStoredUser = (): AuthUser | null => {
+  try {
+    const raw = localStorage.getItem(USER_KEY)
+    return raw ? (JSON.parse(raw) as AuthUser) : null
+  } catch {
+    return null
+  }
 }
 
-export function getStoredUser(): AuthUser | null {
-  const raw = localStorage.getItem(USER_KEY)
-  if (!raw) return null
-  try { return JSON.parse(raw) as AuthUser } catch { return null }
-}
-
-export function saveSession(token: string, user: AuthUser) {
+export const saveSession = (token: string, user: AuthUser) => {
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, JSON.stringify(user))
 }
 
-export function clearSession() {
+export const clearSession = () => {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
 }
 
-export function hasPermission(user: AuthUser | null, perm: string): boolean {
-  if (!user) return false
-  return user.permissoes.includes('*') || user.permissoes.includes(perm)
-}
+export const hasPermission = (user: AuthUser | null, perm: string): boolean =>
+  !!user && (user.permissoes.includes('*') || user.permissoes.includes(perm))
 
 export async function apiFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers || {})
@@ -49,15 +48,12 @@ export async function apiFetch<T = any>(path: string, init: RequestInit = {}): P
   }
   const ct = res.headers.get('Content-Type') || ''
   if (!res.ok) {
-    let msg = `Erro HTTP ${res.status}`
-    if (ct.includes('application/json')) {
-      const err = await res.json().catch(() => ({}))
-      msg = err.detail ? (typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail)) : msg
-    }
-    throw new Error(msg)
+    const err = ct.includes('application/json') ? await res.json().catch(() => ({})) : {}
+    throw new Error(
+      err.detail ? (typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail)) : `Erro HTTP ${res.status}`
+    )
   }
-  if (ct.includes('text/csv')) return (await res.text()) as unknown as T
-  return (await res.json()) as T
+  return ct.includes('text/csv') ? ((await res.text()) as unknown as T) : ((await res.json()) as T)
 }
 
 export const formatBRL = (v: number) =>
@@ -66,5 +62,9 @@ export const formatBRL = (v: number) =>
 export const formatDateTime = (iso?: string | null) => {
   if (!iso) return '—'
   const d = new Date(iso)
-  return `${d.toLocaleDateString('pt-BR')} · ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+  return `${d.toLocaleDateString('pt-BR')} · ${d.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })}`
 }

@@ -1,118 +1,89 @@
-import React, { useState } from "react";
-import { ShieldAlert, Lock, Mail, ArrowRight, KeyRound } from "lucide-react";
-import { apiFetch } from "../lib/api";
+import React, { useState } from 'react'
+import { apiFetch, AuthUser, saveSession } from '../lib/api'
+import { Brand, Icon } from '../components/ui'
 
-interface Props {
-  onLoginSuccess: (token: string, user: any) => void;
-}
-
-export const LoginScreen: React.FC<Props> = ({ onLoginSuccess }) => {
-  const [email, setEmail] = useState("admin@flowshield.io");
-  const [senha, setSenha] = useState("FlowShield@2026");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+export function LoginScreen({ onLogin }: { onLogin: (user: AuthUser) => void }) {
+  const [email, setEmail] = useState('admin@flowshield.local')
+  const [senha, setSenha] = useState('Admin@12345')
+  const [visible, setVisible] = useState(false)
+  const [environment, setEnvironment] = useState('Produção — Live')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError("");
+    e.preventDefault()
+    setLoading(true)
+    setError(null)
     try {
-      const res = await apiFetch("/v1/auth/login", {
-        method: "POST",
+      const res = await apiFetch<{ access_token: string; user: AuthUser }>('/v1/auth/login', {
+        method: 'POST',
         body: JSON.stringify({ email, senha }),
-      });
-      localStorage.setItem("flowshield_token", res.access_token);
-      localStorage.setItem("flowshield_user", JSON.stringify(res.user));
-      onLoginSuccess(res.access_token, res.user);
+      })
+      saveSession(res.access_token, res.user)
+      onLogin(res.user)
     } catch (err: any) {
-      setError(err.message || "Falha na autenticação.");
+      setError(err.message || 'Falha na autenticação.')
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  };
+  }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-2xl p-8 shadow-2xl">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-            <ShieldAlert className="w-7 h-7" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-white">FlowShield Engine</h1>
-            <p className="text-xs text-slate-400">Prevenção a Fraudes & Governança MLOps</p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">E-mail Corporativo</label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
-                required
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Senha de Acesso</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
-              <input
-                type="password"
-                value={senha}
-                onChange={(e) => setSenha(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-10 pr-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
-                required
-              />
-            </div>
-          </div>
-
-          {error && (
-            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg text-sm flex items-center justify-center gap-2 transition"
-          >
-            {loading ? "Autenticando JWT..." : "Acessar Command Center"}
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
-
-        <div className="mt-6 pt-5 border-t border-slate-800">
-          <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mb-2">
-            <KeyRound className="w-3.5 h-3.5 text-emerald-400" /> Perfis RBAC Disponíveis no Ambiente:
-          </p>
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
-            <button
-              type="button"
-              onClick={() => { setEmail("admin@flowshield.io"); setSenha("FlowShield@2026"); }}
-              className="text-left p-2 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300"
-            >
-              <span className="text-emerald-400 font-semibold block">ADMIN</span>
-              admin@flowshield.io
+    <section className="login-screen" id="login">
+      <div className="grid-plane" />
+      <div className="login-glow login-glow--one" />
+      <div className="login-glow login-glow--two" />
+      <div className="login-shell">
+        <header className="login-header">
+          <Brand />
+          <div className="encrypted-badge"><span><Icon name="lock" size={13} /></span> 256-bit Encrypted Session</div>
+        </header>
+        <div className="login-card">
+          <div className="login-kicker"><span className="live-dot" />AMBIENTE SEGURO · RBAC</div>
+          <h1>Acesse o centro de operações</h1>
+          <p className="login-subtitle">Autentique suas credenciais para monitorar e responder a riscos em tempo real.</p>
+          <form onSubmit={handleSubmit}>
+            <label className="field">
+              <span>E-mail empresarial</span>
+              <span className="input-wrap">
+                <svg viewBox="0 0 24 24" className="field-icon"><path d="M4 6h16v12H4zM4 7l8 6 8-6" /></svg>
+                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail empresarial" />
+                <span className="verified"><Icon name="check" size={12} /></span>
+              </span>
+            </label>
+            <label className="field">
+              <span>Senha criptografada</span>
+              <span className="input-wrap">
+                <Icon name="lock" size={16} />
+                <input type={visible ? 'text' : 'password'} required value={senha} onChange={(e) => setSenha(e.target.value)} aria-label="Senha criptografada" />
+                <button className="input-action" type="button" onClick={() => setVisible(!visible)}>
+                  <Icon name={visible ? 'eyeOff' : 'eye'} size={17} />
+                </button>
+              </span>
+            </label>
+            <label className="field">
+              <span>Ambiente</span>
+              <span className="input-wrap select-wrap">
+                <span className={`environment-dot ${environment.startsWith('Homologação') ? 'environment-dot--stage' : ''}`} />
+                <select value={environment} onChange={(e) => setEnvironment(e.target.value)}>
+                  <option>Produção — Live</option>
+                  <option>Homologação — Staging</option>
+                </select>
+                <Icon name="chevron" size={16} />
+              </span>
+            </label>
+            {error && <p className="danger-text" style={{ fontSize: 13 }}>{error}</p>}
+            <button className="primary-cta" type="submit" disabled={loading}>
+              {loading ? 'Autenticando...' : 'Autenticar e Acessar Backoffice'} <Icon name="arrow" size={18} />
             </button>
-            <button
-              type="button"
-              onClick={() => { setEmail("analista@flowshield.io"); setSenha("FlowShield@2026"); }}
-              className="text-left p-2 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300"
-            >
-              <span className="text-sky-400 font-semibold block">ANALISTA</span>
-              analista@flowshield.io
-            </button>
-          </div>
+          </form>
+          <div className="security-note"><Icon name="shield" size={15} /> Sua sessão será protegida por JWT RBAC e registrada na auditoria LGPD.</div>
         </div>
+        <footer className="access-footer">
+          <div><span className="access-icon"><Icon name="lock" size={14} /></span><p><strong>Controle de acesso baseado em perfis</strong><br />Permissões granulares e trilha de auditoria completa</p></div>
+          <div className="role-list"><span>ANALISTA</span><i /><span>ADMIN</span><i /><span>AUDITOR</span></div>
+        </footer>
       </div>
-    </div>
-  );
-};
+    </section>
+  )
+}

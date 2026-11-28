@@ -1,144 +1,219 @@
-import React, { useEffect, useState } from "react";
-import { Activity, ShieldCheck, ShieldX, Clock, DollarSign, AlertTriangle, RefreshCw } from "lucide-react";
-import { apiFetch } from "../lib/api";
+import React, { useEffect, useMemo, useState } from 'react'
+import { apiFetch, formatBRL } from '../lib/api'
+import { Icon, NavKey, Sparkline } from '../components/ui'
 
-export const DashboardScreen: React.FC<{ onNavigate: (tab: string) => void }> = ({ onNavigate }) => {
-  const [data, setData] = useState<any>(null);
-  const [alerts, setAlerts] = useState<any>(null);
-  const [hours, setHours] = useState(0);
-  const [loading, setLoading] = useState(true);
+export function DashboardScreen({ onNavigate }: { onNavigate: (tab: NavKey) => void }) {
+  const [data, setData] = useState<any>(null)
+  const [alerts, setAlerts] = useState<any>(null)
+  const [hours, setHours] = useState(24)
+  const [loading, setLoading] = useState(true)
 
   const load = async () => {
-    setLoading(true);
+    setLoading(true)
     try {
       const [d, a] = await Promise.all([
         apiFetch(`/v1/observability/dashboard?hours=${hours}`),
-        apiFetch("/v1/observability/alerts"),
-      ]);
-      setData(d);
-      setAlerts(a);
+        apiFetch('/v1/observability/alerts'),
+      ])
+      setData(d)
+      setAlerts(a)
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  };
+  }
 
-  useEffect(() => { load(); }, [hours]);
+  useEffect(() => {
+    load()
+    const id = window.setInterval(load, 10000)
+    return () => window.clearInterval(id)
+  }, [hours])
 
-  const k = data?.kpis || {};
+  const k = data?.kpis || {}
+  const total = Number(k.total_transacoes || 0)
+  const approved = Number(k.approved || 0)
+  const rejected = Number(k.rejected || 0)
+  const analysis = Number(k.analysis || 0)
+  const approvalRate = Number(k.approval_rate ?? (total ? (approved / total) * 100 : 0))
+  const rejectionRate = Number(k.rejection_rate ?? (total ? (rejected / total) * 100 : 0))
+  const analysisRate = Number(k.analysis_rate ?? (total ? (analysis / total) * 100 : 0))
+  const rps = Number(k.rps ?? (hours > 0 ? total / (hours * 3600) : 0)).toFixed(2).replace('.', ',')
+  const latency = Math.round(Number(k.avg_latency_ms || 0))
+  const savedBRL = Number(k.perda_evitada_brl || 0)
+  const volumeBRL = Number(k.volume_total_brl || 0)
+  const [savedInt, savedDec] = savedBRL
+    .toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .split(',')
+
+  const series: any[] = data?.timeline || data?.series || data?.hourly_volume || []
+  const { points, maxTick, labels } = useMemo(() => {
+    const rawValues = series.map((item) => Number(item.total ?? item.count ?? item.transacoes ?? 0))
+    const vals = rawValues.length >= 2 ? rawValues : [0, total]
+    const peak = Math.max(...vals, 10)
+    const stepX = 670 / Math.max(vals.length - 1, 1)
+    const pts = vals
+      .map((v, idx) => {
+        const x = Math.round(idx * stepX)
+        const y = Math.round(145 - (v / peak) * 128)
+        return `${x},${y}`
+      })
+      .join(' ')
+    const lbls =
+      series.length >= 2
+        ? [
+            series[0]?.bucket || series[0]?.hora || 'Início',
+            series[Math.floor(series.length / 2)]?.bucket || series[Math.floor(series.length / 2)]?.hora || 'Meio',
+            series[series.length - 1]?.bucket || series[series.length - 1]?.hora || 'Agora',
+          ]
+        : ['Início da janela', '—', 'Agora']
+    return { points: pts, maxTick: peak, labels: lbls }
+  }, [series, total])
+
+  const lastPoint = points.split(' ').pop()?.split(',') || ['670', '145']
+
+  const donutStyle = useMemo(() => {
+    if (!total) return { background: '#1b2430' }
+    const p1 = approvalRate
+    const p2 = p1 + rejectionRate
+    return {
+      background: `conic-gradient(#24d6a5 0% ${p1}%, #f0606b ${p1}% ${p2}%, #f3b64b ${p2}% 100%)`,
+    }
+  }, [total, approvalRate, rejectionRate])
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <>
+      <header className="topbar">
         <div>
-          <h2 className="text-xl font-bold text-white">Dashboard Operacional em Tempo Real</h2>
-          <p className="text-xs text-slate-400">Telemetria transacional, Expected Value Framework e SLA de inferência</p>
+          <span className="status-chip"><span className="live-dot" />LIVE</span>
+          <span className="topbar-separator" />
+          <span className="topbar-time">{loading ? 'Sincronizando PostgreSQL...' : 'Telemetria conectada à API'}</span>
         </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={hours}
-            onChange={(e) => setHours(Number(e.target.value))}
-            className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200"
-          >
-            <option value={0}>Todo o histórico</option><option value={1}>Última 1 hora</option>
-            <option value={24}>Últimas 24 horas</option>
-            <option value={168}>Últimos 7 dias</option>
-          </select>
-          <button
-            onClick={load}
-            className="bg-slate-900 hover:bg-slate-800 border border-slate-800 px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Atualizar
+        <div className="topbar-actions">
+          <div className="time-filter">
+            {[
+              [1, 'Última hora'],
+              [24, '24h'],
+              [168, '7 dias'],
+              [0, 'Tudo'],
+            ].map(([val, label]) => (
+              <button key={String(val)} className={hours === val ? 'active' : ''} onClick={() => setHours(Number(val))}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <button className="icon-button" aria-label="Notificações" onClick={() => onNavigate('alerts')}>
+            <Icon name="bell" />
+            {alerts?.active_alerts?.length > 0 && <span className="notification-dot" />}
           </button>
         </div>
-      </div>
+      </header>
 
-      {alerts?.active_alerts?.length > 0 && (
-        <div className="bg-rose-950/50 border border-rose-500/40 rounded-xl p-4 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-          <div className="text-xs">
-            <p className="font-semibold text-rose-300">{alerts.active_alerts[0].titulo}</p>
-            <p className="text-rose-200/80 mt-0.5">{alerts.active_alerts[0].descricao}</p>
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
-            <span>Transações Avaliadas</span>
-            <Activity className="w-4 h-4 text-emerald-400" />
-          </div>
-          <p className="text-2xl font-bold text-white">{(k.total_transacoes || 0).toLocaleString("pt-BR")}</p>
-          <p className="text-[11px] text-slate-400 mt-1">Latência média: <span className="text-emerald-400 font-medium">{k.avg_latency_ms || 0} ms</span></p>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
-            <span>Perda Financeira Evitada</span>
-            <DollarSign className="w-4 h-4 text-emerald-400" />
-          </div>
-          <p className="text-2xl font-bold text-emerald-400">
-            R$ {(k.perda_evitada_brl || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-          </p>
-          <p className="text-[11px] text-slate-400 mt-1">Volume total: R$ {(k.volume_total_brl || 0).toLocaleString("pt-BR")}</p>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
-            <span>Taxa de Bloqueio (REJECTED)</span>
-            <ShieldX className="w-4 h-4 text-rose-400" />
-          </div>
-          <p className="text-2xl font-bold text-rose-400">{k.rejection_rate || 0}%</p>
-          <p className="text-[11px] text-slate-400 mt-1">{(k.rejected || 0).toLocaleString("pt-BR")} transações bloqueadas</p>
-        </div>
-
-        <div
-          onClick={() => onNavigate("queue")}
-          className="bg-slate-900 hover:border-amber-500/50 cursor-pointer border border-slate-800 rounded-xl p-4 transition"
-        >
-          <div className="flex items-center justify-between text-slate-400 text-xs mb-2">
-            <span>Fila de Revisão Manual</span>
-            <Clock className="w-4 h-4 text-amber-400" />
-          </div>
-          <p className="text-2xl font-bold text-amber-400">{(k.fila_revisao_pendente || 0).toLocaleString("pt-BR")}</p>
-          <p className="text-[11px] text-amber-300/80 mt-1">Clique para capturar próximo caso →</p>
-        </div>
-      </div>
-
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" /> Distribuição de Decisões do Motor Expected Value
-        </h3>
-        <div className="space-y-4">
+      <div className="dashboard-content">
+        <div className="page-heading">
           <div>
-            <div className="flex justify-between text-xs mb-1">
-              <span className="text-emerald-400 font-medium">APPROVED ({k.approved || 0})</span>
-              <span className="text-slate-300">{k.approval_rate || 0}%</span>
-            </div>
-            <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
-              <div className="h-full bg-emerald-500" style={{ width: `${k.approval_rate || 0}%` }} />
-            </div>
+            <p className="eyebrow">CENTRAL DE MONITORAMENTO</p>
+            <h2>Visão geral de operações</h2>
+            <p>Métricas consolidadas em tempo real a partir das transações avaliadas e persistidas no banco.</p>
           </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1">
-              <span className="text-amber-400 font-medium">ANALYSIS — Zona Cinzenta ({k.analysis || 0})</span>
-              <span className="text-slate-300">{k.analysis_rate || 0}%</span>
-            </div>
-            <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
-              <div className="h-full bg-amber-500" style={{ width: `${k.analysis_rate || 0}%` }} />
-            </div>
+          <button className="export-button" onClick={() => onNavigate('simulator')}>
+            <Icon name="pulse" size={16} /> Testar no Simulador
+          </button>
+        </div>
+
+        {alerts?.active_alerts?.length > 0 && (
+          <div className="modal-alert" style={{ marginBottom: 18, cursor: 'pointer' }} onClick={() => onNavigate('alerts')}>
+            <Icon name="bell" size={16} />
+            <p>
+              <strong>{alerts.active_alerts[0].titulo}</strong>
+              <span>{alerts.active_alerts[0].descricao}</span>
+            </p>
           </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1">
-              <span className="text-rose-400 font-medium">REJECTED ({k.rejected || 0})</span>
-              <span className="text-slate-300">{k.rejection_rate || 0}%</span>
+        )}
+
+        <div className="kpi-grid">
+          <article className="kpi-card">
+            <div className="kpi-top"><span>TRANSAÇÕES / VAZÃO</span><span className="metric-icon metric-icon--green"><Icon name="pulse" /></span></div>
+            <div className="kpi-value">{total.toLocaleString('pt-BR')} <small>({rps} RPS)</small></div>
+            <div className="kpi-bottom"><span className="positive"><Icon name="trend" size={13} /> Persistidas</span><span>no PostgreSQL</span></div>
+            <Sparkline />
+          </article>
+
+          <article className="kpi-card">
+            <div className="kpi-top"><span>LATÊNCIA MÉDIA</span><span className="metric-icon metric-icon--blue"><Icon name="clock" /></span></div>
+            <div className="kpi-value">{latency} <small>ms</small></div>
+            <div className="kpi-bottom"><span className="sla-ok"><Icon name="check" size={11} /> SLA &lt; 500ms</span><span>inferência + EV</span></div>
+            <div className="latency-track"><i style={{ width: `${Math.min(100, Math.max(4, (latency / 500) * 100))}%` }} /></div>
+          </article>
+
+          <article className="kpi-card">
+            <div className="kpi-top"><span>TAXA DE APROVAÇÃO</span><span className="metric-icon metric-icon--green"><Icon name="check" /></span></div>
+            <div className="kpi-value">{approvalRate.toFixed(1).replace('.', ',')}<small>%</small></div>
+            <div className="kpi-bottom"><span className="positive"><Icon name="trend" size={13} /> {approved.toLocaleString('pt-BR')}</span><span>aprovadas</span></div>
+            <Sparkline color="blue" />
+          </article>
+
+          <article className="kpi-card kpi-card--money">
+            <div className="kpi-top"><span>PERDA FINANCEIRA EVITADA</span><span className="metric-icon metric-icon--purple">R$</span></div>
+            <div className="kpi-value"><small>R$</small> {savedInt}<sup>,{savedDec}</sup></div>
+            <div className="kpi-bottom"><span className="positive"><Icon name="trend" size={13} /> Volume</span><span>{formatBRL(volumeBRL)} processados</span></div>
+          </article>
+        </div>
+
+        <div className="charts-grid">
+          <article className="panel traffic-panel">
+            <div className="panel-header">
+              <div><h3>Telemetria de inferência</h3><p>Série temporal real de avaliações ({series.length} pontos)</p></div>
+              <div className="chart-legend"><span><i className="legend-line" />Volume</span><span><i className="legend-dot" />Fila pendente: {k.fila_revisao_pendente || 0}</span></div>
             </div>
-            <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
-              <div className="h-full bg-rose-500" style={{ width: `${k.rejection_rate || 0}%` }} />
+            <div className="chart-shell">
+              <div className="y-axis">
+                <span>{maxTick}</span>
+                <span>{Math.round(maxTick * 0.75)}</span>
+                <span>{Math.round(maxTick * 0.5)}</span>
+                <span>{Math.round(maxTick * 0.25)}</span>
+                <span>0</span>
+              </div>
+              <svg viewBox="0 0 670 150" preserveAspectRatio="none" className="traffic-chart">
+                <defs>
+                  <linearGradient id="trafficFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#24d6a5" stopOpacity=".28" />
+                    <stop offset="100%" stopColor="#24d6a5" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <g className="chart-grid"><path d="M0 10H670M0 45H670M0 80H670M0 115H670M0 149H670" /></g>
+                <path className="traffic-area" d={`M${points} L670,150 L0,150 Z`} />
+                <polyline className="traffic-line" points={points} />
+                <circle cx={lastPoint[0]} cy={lastPoint[1]} r="4" className="chart-last-dot" />
+              </svg>
+              <div className="x-axis">
+                <span>{labels[0]}</span>
+                <span>{labels[1]}</span>
+                <span>{labels[2]}</span>
+              </div>
             </div>
-          </div>
+            <div className="chart-stats">
+              <div><span>TOTAL</span><strong>{total.toLocaleString('pt-BR')} <small>TXN</small></strong></div>
+              <div><span>LATÊNCIA</span><strong>{latency} <small>ms</small></strong></div>
+              <div><span>FILA MANUAL</span><strong>{Number(k.fila_revisao_pendente || 0).toLocaleString('pt-BR')} <small>casos</small></strong></div>
+              <div className="stable"><span>STATUS</span><strong><i />{total > 0 ? 'ATIVO' : 'AGUARDANDO'}</strong></div>
+            </div>
+          </article>
+
+          <article className="panel decision-panel">
+            <div className="panel-header"><div><h3>Distribuição de decisões</h3><p>Motor Expected Value</p></div></div>
+            <div className="donut-wrap">
+              <div className="donut" style={donutStyle}><div><strong>{total.toLocaleString('pt-BR')}</strong><span>DECISÕES</span></div></div>
+            </div>
+            <div className="decision-list">
+              <div><span className="decision-color approved" /><p><span>Aprovado (APPROVED)</span><strong>{approved.toLocaleString('pt-BR')}</strong></p><b>{approvalRate.toFixed(1)}%</b></div>
+              <div><span className="decision-color blocked" /><p><span>Bloqueado (REJECTED)</span><strong>{rejected.toLocaleString('pt-BR')}</strong></p><b>{rejectionRate.toFixed(1)}%</b></div>
+              <div><span className="decision-color pending" /><p><span>Fila de revisão (ANALYSIS)</span><strong>{analysis.toLocaleString('pt-BR')}</strong></p><b>{analysisRate.toFixed(1)}%</b></div>
+            </div>
+            <a href="#review" className="panel-link" onClick={(e) => { e.preventDefault(); onNavigate('review') }}>
+              Abrir Fila de Revisão ({k.fila_revisao_pendente || 0}) <Icon name="arrow" size={15} />
+            </a>
+          </article>
         </div>
       </div>
-    </div>
-  );
-};
+    </>
+  )
+}

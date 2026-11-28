@@ -22,7 +22,7 @@ router = APIRouter(prefix="/v1/reviews", tags=["Fila de Revisão Manual & SHAP"]
 class ResolveReviewRequest(BaseModel):
     decisao_final: Literal["APPROVED", "REJECTED"]
     fraude_confirmada: bool
-    justificativa: str = Field(..., min_length=5, max_length=1000)
+    justificativa: str = Field(..., min_length=15, max_length=1000)
     adicionar_lista: Literal["BLACKLIST", "WHITELIST"] | None = None
 
 
@@ -61,6 +61,7 @@ def _serialize_review(rev: RevisaoManual) -> dict:
     }
 
 
+# 2) Em list_reviews (linha ~62): juntar Transacao para ordenar por maior risco primeiro e FIFO em seguida
 @router.get("")
 async def list_reviews(
     status_filter: str | None = Query(default="PENDENTE", alias="status"),
@@ -69,7 +70,11 @@ async def list_reviews(
     _user: Usuario = Depends(require_permission("reviews:read")),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(RevisaoManual).options(selectinload(RevisaoManual.transacao))
+    stmt = (
+        select(RevisaoManual)
+        .join(RevisaoManual.transacao)
+        .options(selectinload(RevisaoManual.transacao))
+    )
     count_stmt = select(func.count(RevisaoManual.id))
 
     if status_filter and status_filter != "ALL":
@@ -79,7 +84,9 @@ async def list_reviews(
     total = await db.scalar(count_stmt) or 0
     rows = (
         await db.scalars(
-            stmt.order_by(RevisaoManual.criado_em.asc()).limit(limit).offset(offset)
+            stmt.order_by(Transacao.fraud_score.desc(), RevisaoManual.criado_em.asc())
+            .limit(limit)
+            .offset(offset)
         )
     ).all()
 

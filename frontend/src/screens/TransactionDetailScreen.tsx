@@ -48,10 +48,13 @@ export function TransactionDetailScreen({
     return () => { active = false }
   }, [reviewId])
 
+  // Substitua handleResolve (linhas ~46-68):
+  const MIN_JUSTIFICATIVA = 15
+
   const handleResolve = async (decisao_final: 'APPROVED' | 'REJECTED') => {
     if (!item) return
-    if (justificativa.trim().length < 5) {
-      setError('Informe uma justificativa técnica com pelo menos 5 caracteres.')
+    if (justificativa.trim().length < MIN_JUSTIFICATIVA) {
+      setError(`Informe uma justificativa técnica com pelo menos ${MIN_JUSTIFICATIVA} caracteres (RF040).`)
       return
     }
     setSubmitting(true)
@@ -190,12 +193,15 @@ export function TransactionDetailScreen({
 
           <div className="analyst-decision">
             <label>
-              <span>Justificativa da Decisão Humana do Analista <b>OBRIGATÓRIO</b></span>
+              <span>
+                Justificativa da Decisão Humana do Analista{' '}
+                <b>OBRIGATÓRIO · MÍN. {MIN_JUSTIFICATIVA} CARACTERES ({justificativa.trim().length}/{MIN_JUSTIFICATIVA})</b>
+              </span>
               <textarea
                 value={justificativa}
                 onChange={(e) => setJustificativa(e.target.value)}
                 disabled={item.status === 'CONCLUIDA'}
-                placeholder="Descreva as evidências analisadas nos vetores SHAP e no histórico da entidade..."
+                placeholder="Descreva as evidências analisadas nos vetores SHAP e no histórico da entidade (mínimo 15 caracteres)..."
               />
             </label>
             {item.status !== 'CONCLUIDA' && (
