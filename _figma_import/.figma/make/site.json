@@ -1,0 +1,10 @@
+{
+  "description": "Plataforma antifraude em tempo real para equipes de risco, com métricas operacionais e revisão de transações para agilizar decisões seguras.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

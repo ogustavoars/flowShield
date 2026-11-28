@@ -1,0 +1,11 @@
+venv
+.venv
+env
+__pycache__
+*.pyc
+.git
+data
+*.csv
+*.parquet
+notebooks
+frontend
